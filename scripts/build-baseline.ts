@@ -10,14 +10,13 @@
  * yang sama dengan migrasi) lalu menambahkan tiga hal yang tidak diberikan
  * drizzle-kit:
  *
- * 1. `IF NOT EXISTS` pada CREATE TABLE/INDEX, agar aman pada database yang
- *    sudah berisi data.
- * 2. Kunci asing dipindah ke satu blok `DO` yang memeriksa keberadaan
- *    constraint DAN keberadaan kolomnya (FK ke kolom yang belum ada dilewati
- *    dan dicatat, bukan menggagalkan migrasi).
- * 3. Penambal kolom: untuk tabel yang SUDAH ada, kolom yang belum ada
- *    ditambahkan (tanpa NOT NULL) supaya migrasi berikutnya tidak gagal dengan
- *    "column ... does not exist".
+ * 1. CREATE TABLE IF NOT EXISTS membuat tabel yang belum ada tanpa mengganti
+ *    tabel/data lama.
+ * 2. Semua index ditunda sampai PENAMBAL KOLOM selesai, agar index pada kolom
+ *    baru (mis. company_id atau stage) tidak menggagalkan baseline.
+ * 3. Kunci asing dipasang setelah kolom dan index; kegagalan objek dicatat di
+ *    _baseline_warnings agar masalah dapat diperiksa secara eksplisit.
+ * 4. Penambal kolom menambahkan kolom yang belum ada tanpa mengubah baris lama.
  */
 import { execFileSync } from "node:child_process";
 import { mkdtempSync, readFileSync, readdirSync, rmSync, writeFileSync } from "node:fs";
@@ -60,6 +59,18 @@ export function transform(source: string): string {
   body = body.replace(/CREATE UNIQUE INDEX "/g, 'CREATE UNIQUE INDEX IF NOT EXISTS "');
   body = body.replace(/CREATE INDEX "/g, 'CREATE INDEX IF NOT EXISTS "');
   body = body.replace(/--> statement-breakpoint/g, "");
+
+  // Tunda semua index sampai penambal kolom selesai.
+  type IndexSpec = { table: string; name: string; ddl: string };
+  const indexes: IndexSpec[] = [];
+  const INDEX_PATTERN = /CREATE (?:UNIQUE )?INDEX IF NOT EXISTS "([^"]+)" ON "([^"]+)"[^;]*;/gi;
+  for (const match of body.matchAll(INDEX_PATTERN)) {
+    indexes.push({ name: match[1]!, table: match[2]!, ddl: match[0]!.replace(/;$/, "") });
+  }
+  if (new Set(indexes.map((index) => index.name)).size !== indexes.length) {
+    throw new Error("Nama index duplikat di sumber drizzle-kit.");
+  }
+  body = body.replace(/CREATE (?:UNIQUE )?INDEX IF NOT EXISTS "[^"]+" ON "[^"]+"[^;]*;[ \t]*\r?\n?/gi, "");
 
   /* Kumpulkan FK. drizzle-kit dapat menuliskannya dalam DUA bentuk:
      (a) inline di dalam CREATE TABLE:  , CONSTRAINT "x" FOREIGN KEY (...) REFERENCES ...
@@ -131,6 +142,27 @@ export function transform(source: string): string {
   const colRows = cols
     .map((col) => `      (${quote(col.table)}, ${quote(col.name)}, ${quote(col.definition)})`)
     .join(",\n");
+  const indexRows = indexes
+    .map((index) => "      (" + quote(index.table) + ", " + quote(index.name) + ", " + quote(index.ddl) + ")")
+    .join(",\n");
+  const indexBlock = indexes.length
+    ? "DO $indexes$\nDECLARE\n  spec record;\nBEGIN\n  FOR spec IN\n    SELECT * FROM (VALUES\n" + indexRows +
+      "\n    ) AS t(tbl, idxname, ddl)\n  LOOP\n" +
+      "    IF EXISTS (SELECT 1 FROM pg_class i JOIN pg_namespace n ON n.oid = i.relnamespace " +
+      "WHERE n.nspname = 'public' AND i.relname = spec.idxname AND i.relkind = 'i') " +
+      "AND NOT EXISTS (SELECT 1 FROM pg_class i JOIN pg_namespace n ON n.oid = i.relnamespace " +
+      "JOIN pg_index x ON x.indexrelid = i.oid JOIN pg_class t ON t.oid = x.indrelid " +
+      "WHERE n.nspname = 'public' AND i.relname = spec.idxname AND t.relname = spec.tbl) THEN\n" +
+      "      INSERT INTO _baseline_warnings (kind, object, detail) VALUES " +
+      "('index_name_conflict', spec.idxname, 'nama index sudah dipakai tabel lain') ON CONFLICT DO NOTHING;\n" +
+      "    ELSIF NOT EXISTS (SELECT 1 FROM pg_class i JOIN pg_namespace n ON n.oid = i.relnamespace " +
+      "JOIN pg_index x ON x.indexrelid = i.oid JOIN pg_class t ON t.oid = x.indrelid " +
+      "WHERE n.nspname = 'public' AND i.relname = spec.idxname AND t.relname = spec.tbl) THEN\n" +
+      "      BEGIN\n        EXECUTE spec.ddl;\n      EXCEPTION WHEN others THEN\n" +
+      "        INSERT INTO _baseline_warnings (kind, object, detail) VALUES " +
+      "('index_skipped', spec.idxname, SQLERRM) ON CONFLICT DO NOTHING;\n      END;\n    END IF;\n" +
+      "  END LOOP;\nEND $indexes$;"
+    : "-- (tidak ada index yang perlu dibuat)";
 
   return `-- ==========================================================================
 -- BASELINE SKEMA PENUH (idempoten) — DIHASILKAN, JANGAN DIEDIT TANGAN.
@@ -206,9 +238,13 @@ ${colRows}
 END $repair$;
 
 -- --------------------------------------------------------------------------
--- Kunci asing: ditambahkan TERPISAH, hanya bila belum ada, dan hanya bila
--- kolom yang dirujuk benar-benar ada. FK ke kolom yang belum ada DILEWATI dan
--- dicatat — bukan menggagalkan seluruh migrasi (database hasil skema lama).
+-- INDEX: baru dibuat SETELAH penambal kolom. Kegagalan dicatat untuk audit.
+-- --------------------------------------------------------------------------
+${indexBlock}
+
+-- --------------------------------------------------------------------------
+-- Kunci asing: ditambahkan setelah kolom tersedia. Pengecekan kolom sumber
+-- dibatasi ke tabel yang benar; kegagalan FK dicatat untuk audit.
 -- --------------------------------------------------------------------------
 ${fks.length ? `DO $baseline$
 DECLARE
@@ -227,7 +263,8 @@ ${fkRows}
       ) parts
      WHERE col <> ''
        AND NOT EXISTS (SELECT 1 FROM information_schema.columns
-                        WHERE table_schema = 'public' AND column_name = col);
+                        WHERE table_schema = 'public' AND table_name = spec.tbl
+                          AND column_name = col);
 
     IF missing IS NOT NULL THEN
       INSERT INTO _baseline_warnings (kind, object, detail)
@@ -240,7 +277,13 @@ ${fkRows}
     ELSIF NOT EXISTS (SELECT 1 FROM pg_constraint
                        WHERE conname = left(spec.conname, 63)
                          AND conrelid = to_regclass(format('public.%I', spec.tbl))) THEN
-      EXECUTE format('ALTER TABLE %I ADD CONSTRAINT %I ', spec.tbl, left(spec.conname, 63)) || spec.clause;
+      BEGIN
+        EXECUTE format('ALTER TABLE %I ADD CONSTRAINT %I ', spec.tbl, left(spec.conname, 63)) || spec.clause;
+      EXCEPTION WHEN others THEN
+        INSERT INTO _baseline_warnings (kind, object, detail)
+        VALUES ('fk_skipped', spec.conname, SQLERRM)
+        ON CONFLICT DO NOTHING;
+      END;
     END IF;
   END LOOP;
 END $baseline$;` : "-- (tidak ada kunci asing yang perlu ditambahkan)"}
