@@ -10,11 +10,11 @@
 -- Berkas ini membuat SELURUH skema sehingga database kosong menjadi utuh, dan
 -- pada database yang SUDAH berisi data ia hanya menambah yang belum ada:
 --   * tabel  -> CREATE TABLE IF NOT EXISTS (tabel lama dilewati, data utuh)
---   * kolom  -> blok PENAMBAL KOLOM (hanya kolom yang hilang)
---   * index  -> dibuat setelah penambal kolom; kegagalan dicatat
---   * FK     -> blok terpisah, dilewati bila kolomnya belum ada (dicatat)
--- Semua penyesuaian dicatat di tabel `_baseline_warnings`; periksa setelah
--- menjalankan berkas ini.
+--   * kolom  -> tambal kolom dasar yang tidak ditangani migrasi bernomor
+--   * index/FK -> dibuat setelah kolom tersedia; kegagalan dicatat
+-- Tabel dan kolom yang dikelola migrasi bernomor sengaja dibiarkan untuk pemiliknya.
+-- Baseline dijalankan lagi setelah migrasi agar index/FK yang menunggu bisa dipasang.
+-- `_baseline_warnings` hanya berisi objek yang belum berhasil dipasang.
 --
 -- Yang TIDAK dilakukan: seed data, dan RLS/policy (itu tugas 0001).
 -- ==========================================================================
@@ -43,15 +43,7 @@ CREATE TABLE IF NOT EXISTS "activity_logs" (
 	"created_at" timestamp with time zone DEFAULT now() NOT NULL
 );
 
-CREATE TABLE IF NOT EXISTS "auth_events" (
-	"id" uuid PRIMARY KEY DEFAULT gen_random_uuid() NOT NULL,
-	"company_id" uuid,
-	"user_id" text,
-	"email" text NOT NULL,
-	"action" text NOT NULL,
-	"ip_address" text,
-	"created_at" timestamp with time zone DEFAULT now() NOT NULL
-);
+
 
 CREATE TABLE IF NOT EXISTS "budget_lines" (
 	"id" text PRIMARY KEY NOT NULL,
@@ -73,15 +65,7 @@ CREATE TABLE IF NOT EXISTS "budget_lines" (
 	"keywords" text
 );
 
-CREATE TABLE IF NOT EXISTS "budget_phasing" (
-	"id" text PRIMARY KEY NOT NULL,
-	"company_id" uuid DEFAULT app_current_company_id() NOT NULL,
-	"budget_line_id" text NOT NULL,
-	"wbs_item_id" text,
-	"period_start" date NOT NULL,
-	"planned_value" numeric(18, 2) DEFAULT '0' NOT NULL,
-	"created_at" timestamp with time zone DEFAULT now() NOT NULL
-);
+
 
 CREATE TABLE IF NOT EXISTS "budget_versions" (
 	"id" text PRIMARY KEY NOT NULL,
@@ -144,21 +128,7 @@ CREATE TABLE IF NOT EXISTS "clients" (
 	"created_at" timestamp with time zone DEFAULT now() NOT NULL
 );
 
-CREATE TABLE IF NOT EXISTS "companies" (
-	"id" uuid PRIMARY KEY DEFAULT gen_random_uuid() NOT NULL,
-	"slug" text NOT NULL,
-	"name" text NOT NULL,
-	"legal_name" text NOT NULL,
-	"npwp" text,
-	"address" text,
-	"phone" text,
-	"email" text,
-	"is_active" boolean DEFAULT true NOT NULL,
-	"created_at" timestamp with time zone DEFAULT now() NOT NULL,
-	"updated_at" timestamp with time zone DEFAULT now() NOT NULL,
-	"deleted_at" timestamp with time zone,
-	CONSTRAINT "companies_slug_unique" UNIQUE("slug")
-);
+
 
 CREATE TABLE IF NOT EXISTS "company_settings" (
 	"id" text PRIMARY KEY NOT NULL,
@@ -239,64 +209,13 @@ CREATE TABLE IF NOT EXISTS "customer_payments" (
 	"created_at" timestamp with time zone DEFAULT now() NOT NULL
 );
 
-CREATE TABLE IF NOT EXISTS "document_photo_links" (
-	"id" text PRIMARY KEY NOT NULL,
-	"company_id" uuid DEFAULT app_current_company_id() NOT NULL,
-	"document_id" text NOT NULL,
-	"field_photo_id" text NOT NULL,
-	"sort_order" integer DEFAULT 0 NOT NULL,
-	"selected_by_id" text NOT NULL,
-	"created_at" timestamp with time zone DEFAULT now() NOT NULL
-);
 
-CREATE TABLE IF NOT EXISTS "document_template_variables" (
-	"id" text PRIMARY KEY NOT NULL,
-	"company_id" uuid DEFAULT app_current_company_id() NOT NULL,
-	"template_id" text NOT NULL,
-	"tag" text NOT NULL,
-	"label" text NOT NULL,
-	"var_type" text DEFAULT 'TEXT' NOT NULL,
-	"source" text NOT NULL,
-	"sample_value" text,
-	"is_required" boolean DEFAULT true NOT NULL,
-	"sort_order" integer DEFAULT 0 NOT NULL,
-	"created_at" timestamp with time zone DEFAULT now() NOT NULL
-);
 
-CREATE TABLE IF NOT EXISTS "document_template_versions" (
-	"id" text PRIMARY KEY NOT NULL,
-	"company_id" uuid DEFAULT app_current_company_id() NOT NULL,
-	"template_id" text NOT NULL,
-	"version" integer NOT NULL,
-	"name" text NOT NULL,
-	"blocks" jsonb,
-	"docx_file_id" text,
-	"variables" jsonb,
-	"note" text,
-	"created_by_id" text,
-	"created_at" timestamp with time zone DEFAULT now() NOT NULL
-);
 
-CREATE TABLE IF NOT EXISTS "document_templates" (
-	"id" text PRIMARY KEY NOT NULL,
-	"company_id" uuid,
-	"code" text NOT NULL,
-	"name" text NOT NULL,
-	"description" text,
-	"category" text DEFAULT 'OTHER' NOT NULL,
-	"base_code" text,
-	"version" integer DEFAULT 1 NOT NULL,
-	"kind" text DEFAULT 'BLOCKS' NOT NULL,
-	"blocks" jsonb,
-	"docx_file_id" text,
-	"signature_parties" jsonb,
-	"is_active" boolean DEFAULT true NOT NULL,
-	"is_system" boolean DEFAULT false NOT NULL,
-	"created_by_id" text,
-	"updated_by_id" text,
-	"created_at" timestamp with time zone DEFAULT now() NOT NULL,
-	"updated_at" timestamp with time zone DEFAULT now() NOT NULL
-);
+
+
+
+
 
 CREATE TABLE IF NOT EXISTS "documents" (
 	"id" text PRIMARY KEY NOT NULL,
@@ -406,20 +325,7 @@ CREATE TABLE IF NOT EXISTS "expenses" (
 	CONSTRAINT "expenses_client_uuid_unique" UNIQUE("client_uuid")
 );
 
-CREATE TABLE IF NOT EXISTS "field_photos" (
-	"id" text PRIMARY KEY NOT NULL,
-	"company_id" uuid DEFAULT app_current_company_id() NOT NULL,
-	"project_id" text NOT NULL,
-	"file_id" text NOT NULL,
-	"category" text NOT NULL,
-	"captured_at" date NOT NULL,
-	"description" text,
-	"location_label" text,
-	"is_selected_for_report" boolean DEFAULT false NOT NULL,
-	"sort_order" integer DEFAULT 0 NOT NULL,
-	"uploaded_by_id" text NOT NULL,
-	"created_at" timestamp with time zone DEFAULT now() NOT NULL
-);
+
 
 CREATE TABLE IF NOT EXISTS "file_objects" (
 	"id" text PRIMARY KEY NOT NULL,
@@ -450,31 +356,9 @@ CREATE TABLE IF NOT EXISTS "handover_items" (
 	"is_done" boolean DEFAULT false NOT NULL
 );
 
-CREATE TABLE IF NOT EXISTS "invitations" (
-	"id" uuid PRIMARY KEY DEFAULT gen_random_uuid() NOT NULL,
-	"company_id" uuid NOT NULL,
-	"email" text NOT NULL,
-	"company_role" text NOT NULL,
-	"token_hash" text NOT NULL,
-	"invited_by" text NOT NULL,
-	"expires_at" timestamp with time zone NOT NULL,
-	"accepted_at" timestamp with time zone,
-	"revoked_at" timestamp with time zone,
-	"created_at" timestamp with time zone DEFAULT now() NOT NULL,
-	CONSTRAINT "invitations_token_hash_unique" UNIQUE("token_hash")
-);
 
-CREATE TABLE IF NOT EXISTS "memberships" (
-	"id" uuid PRIMARY KEY DEFAULT gen_random_uuid() NOT NULL,
-	"company_id" uuid NOT NULL,
-	"user_id" text NOT NULL,
-	"company_role" text NOT NULL,
-	"status" text DEFAULT 'ACTIVE' NOT NULL,
-	"invited_by" text,
-	"joined_at" timestamp with time zone DEFAULT now() NOT NULL,
-	"created_at" timestamp with time zone DEFAULT now() NOT NULL,
-	"updated_at" timestamp with time zone DEFAULT now() NOT NULL
-);
+
+
 
 CREATE TABLE IF NOT EXISTS "notifications" (
 	"id" text PRIMARY KEY NOT NULL,
@@ -504,31 +388,9 @@ CREATE TABLE IF NOT EXISTS "opportunities" (
 	"created_at" timestamp with time zone DEFAULT now() NOT NULL
 );
 
-CREATE TABLE IF NOT EXISTS "password_reset_tokens" (
-	"id" uuid PRIMARY KEY DEFAULT gen_random_uuid() NOT NULL,
-	"user_id" text NOT NULL,
-	"token_hash" text NOT NULL,
-	"requested_ip" text,
-	"expires_at" timestamp with time zone NOT NULL,
-	"used_at" timestamp with time zone,
-	"revoked_at" timestamp with time zone,
-	"created_at" timestamp with time zone DEFAULT now() NOT NULL,
-	CONSTRAINT "password_reset_tokens_token_hash_unique" UNIQUE("token_hash")
-);
 
-CREATE TABLE IF NOT EXISTS "po_items" (
-	"id" text PRIMARY KEY NOT NULL,
-	"company_id" uuid DEFAULT app_current_company_id() NOT NULL,
-	"purchase_record_id" text NOT NULL,
-	"budget_line_id" text,
-	"description" text NOT NULL,
-	"quantity" numeric(18, 4) DEFAULT '0' NOT NULL,
-	"unit_code" text DEFAULT 'Ls' NOT NULL,
-	"unit_amount" numeric(18, 2) DEFAULT '0' NOT NULL,
-	"dpp_amount" numeric(18, 2) DEFAULT '0' NOT NULL,
-	"received_qty" numeric(18, 4) DEFAULT '0' NOT NULL,
-	"sort_order" integer DEFAULT 0 NOT NULL
-);
+
+
 
 CREATE TABLE IF NOT EXISTS "progress_updates" (
 	"id" text PRIMARY KEY NOT NULL,
@@ -557,23 +419,7 @@ CREATE TABLE IF NOT EXISTS "project_members" (
 	"end_date" date
 );
 
-CREATE TABLE IF NOT EXISTS "project_wbs_calendars" (
-	"id" text PRIMARY KEY NOT NULL,
-	"company_id" uuid DEFAULT app_current_company_id() NOT NULL,
-	"project_id" text NOT NULL,
-	"version" integer DEFAULT 1 NOT NULL,
-	"status" text DEFAULT 'DRAFT' NOT NULL,
-	"start_date" date,
-	"total_weight" numeric(7, 2) DEFAULT '0' NOT NULL,
-	"item_count" integer DEFAULT 0 NOT NULL,
-	"weighted_progress" numeric(7, 2) DEFAULT '0' NOT NULL,
-	"note" text,
-	"locked_at" timestamp with time zone,
-	"locked_by_id" text,
-	"created_by_id" text,
-	"created_at" timestamp with time zone DEFAULT now() NOT NULL,
-	"updated_at" timestamp with time zone DEFAULT now() NOT NULL
-);
+
 
 CREATE TABLE IF NOT EXISTS "projects" (
 	"id" text PRIMARY KEY NOT NULL,
@@ -700,48 +546,9 @@ CREATE TABLE IF NOT EXISTS "users" (
 	CONSTRAINT "users_email_unique" UNIQUE("email")
 );
 
-CREATE TABLE IF NOT EXISTS "variation_order_lines" (
-	"id" text PRIMARY KEY NOT NULL,
-	"company_id" uuid DEFAULT app_current_company_id() NOT NULL,
-	"variation_order_id" text NOT NULL,
-	"action" text NOT NULL,
-	"budget_type" text DEFAULT 'INTERNAL' NOT NULL,
-	"budget_line_id" text,
-	"description" text NOT NULL,
-	"quantity" numeric(18, 4) DEFAULT '0' NOT NULL,
-	"unit_code" text DEFAULT 'Ls' NOT NULL,
-	"unit_amount" numeric(18, 2) DEFAULT '0' NOT NULL,
-	"price_amount" numeric(18, 2) DEFAULT '0' NOT NULL,
-	"cost_amount" numeric(18, 2) DEFAULT '0' NOT NULL,
-	"sort_order" integer DEFAULT 0 NOT NULL
-);
 
-CREATE TABLE IF NOT EXISTS "variation_orders" (
-	"id" text PRIMARY KEY NOT NULL,
-	"company_id" uuid DEFAULT app_current_company_id() NOT NULL,
-	"project_id" text NOT NULL,
-	"code" text NOT NULL,
-	"variation_type" text NOT NULL,
-	"title" text NOT NULL,
-	"reason" text NOT NULL,
-	"scope_description" text NOT NULL,
-	"price_impact" numeric(18, 2) DEFAULT '0' NOT NULL,
-	"cost_impact" numeric(18, 2) DEFAULT '0' NOT NULL,
-	"time_impact_days" integer DEFAULT 0 NOT NULL,
-	"status" text DEFAULT 'DRAFT' NOT NULL,
-	"client_reference" text,
-	"client_approved_at" timestamp with time zone,
-	"client_approved_by" text,
-	"evidence_file_id" text,
-	"contract_value_before" numeric(18, 2) DEFAULT '0' NOT NULL,
-	"contract_value_after" numeric(18, 2) DEFAULT '0' NOT NULL,
-	"cancel_reason" text,
-	"implemented_at" timestamp with time zone,
-	"created_by_id" text NOT NULL,
-	"created_at" timestamp with time zone DEFAULT now() NOT NULL,
-	"updated_at" timestamp with time zone DEFAULT now() NOT NULL,
-	CONSTRAINT "variation_orders_code_unique" UNIQUE("code")
-);
+
+
 
 -- Catatan penyesuaian baseline (FK dilewati, kolom ditambal).
 create table if not exists _baseline_warnings (
@@ -753,11 +560,10 @@ create table if not exists _baseline_warnings (
 );
 
 -- --------------------------------------------------------------------------
--- PENAMBAL KOLOM: tabel yang SUDAH ada tidak dibuat ulang oleh CREATE TABLE
--- IF NOT EXISTS, sehingga kolom yang belum pernah ada (mis. `projects.stage`)
--- tetap hilang dan migrasi berikutnya gagal "column ... does not exist".
--- Blok ini menambahkan kolom yang hilang TANPA menyentuh baris lama; setiap
--- penambalan dicatat di `_baseline_warnings`.
+-- PENAMBAL KOLOM: hanya kolom dasar yang bukan milik migrasi bernomor.
+-- Kolom migration-owned tidak disentuh agar migrasi dapat melakukan backfill,
+-- mengisi default, lalu menetapkan constraint dengan urutan yang benar.
+-- Kegagalan menambal kolom dicatat di `_baseline_warnings`.
 -- --------------------------------------------------------------------------
 DO $repair$
 DECLARE
@@ -1260,7 +1066,8 @@ BEGIN
 END $repair$;
 
 -- --------------------------------------------------------------------------
--- INDEX: dibuat SETELAH penambal kolom. Kegagalan dicatat untuk audit.
+-- INDEX: dibuat setelah kolom tersedia. Jalankan baseline lagi setelah migrasi
+-- untuk memasang index yang menunggu tabel/kolom milik migrasi.
 -- --------------------------------------------------------------------------
 DO $indexes$
 DECLARE
