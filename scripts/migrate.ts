@@ -46,7 +46,7 @@ async function main() {
       // Baseline bisa ditempel langsung ke Neon SQL Editor dengan BEGIN/COMMIT.
       // Runner mengelola transaksinya sendiri agar pencatatan _migrations atomik.
       const sql = isBaseline
-        ? rawSql.replace(/\\bbegin\\s*;/i, "").replace(/\\bcommit\\s*;\\s*$/i, "")
+        ? rawSql.replace(/\bbegin\s*;/i, "").replace(/\bcommit\s*;\s*$/i, "")
         : rawSql;
       await client.query("BEGIN");
       try {
@@ -65,7 +65,7 @@ async function main() {
     const baseline = "0000_baseline_schema.sql";
     if (!checkOnly && files.includes(baseline)) {
       const rawBaseline = await readFile(path.join(MIGRATIONS_DIR, baseline), "utf8");
-      const baselineSql = rawBaseline.replace(/\\bbegin\\s*;/i, "").replace(/\\bcommit\\s*;\\s*$/i, "");
+      const baselineSql = rawBaseline.replace(/\bbegin\s*;/i, "").replace(/\bcommit\s*;\s*$/i, "");
       await client.query("BEGIN");
       try {
         await client.query(baselineSql);
