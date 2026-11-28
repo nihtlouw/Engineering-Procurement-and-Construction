@@ -175,6 +175,10 @@ export function transform(source: string): string {
       "      BEGIN\n        EXECUTE spec.ddl;\n      EXCEPTION WHEN others THEN\n" +
       "        INSERT INTO _baseline_warnings (kind, object, detail) VALUES " +
       "('index_skipped', spec.idxname, SQLERRM) ON CONFLICT DO NOTHING;\n      END;\n    END IF;\n" +
+      "    IF EXISTS (SELECT 1 FROM pg_class i JOIN pg_namespace n ON n.oid = i.relnamespace " +
+      "JOIN pg_index x ON x.indexrelid = i.oid JOIN pg_class t ON t.oid = x.indrelid " +
+      "WHERE n.nspname = 'public' AND i.relname = spec.idxname AND t.relname = spec.tbl) THEN " +
+      "DELETE FROM _baseline_warnings WHERE kind IN ('index_skipped','index_name_conflict') AND object = spec.idxname; END IF;\n" +
       "  END LOOP;\nEND $indexes$;"
     : "-- (tidak ada index yang perlu dibuat)";
 
@@ -295,6 +299,11 @@ ${fkRows}
         VALUES ('fk_skipped', spec.conname, SQLERRM)
         ON CONFLICT DO NOTHING;
       END;
+    END IF;
+    IF EXISTS (SELECT 1 FROM pg_constraint
+                WHERE conname = left(spec.conname, 63)
+                  AND conrelid = to_regclass(format('public.%I', spec.tbl))) THEN
+      DELETE FROM _baseline_warnings WHERE kind = 'fk_skipped' AND object = spec.conname;
     END IF;
   END LOOP;
 END $baseline$;` : "-- (tidak ada kunci asing yang perlu ditambahkan)"}
