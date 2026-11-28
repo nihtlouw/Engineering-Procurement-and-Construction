@@ -14,7 +14,7 @@
 --   * index/FK -> dibuat setelah kolom tersedia; kegagalan dicatat
 -- Tabel dan kolom yang dikelola migrasi bernomor sengaja dibiarkan untuk pemiliknya.
 -- Baseline dijalankan lagi setelah migrasi agar index/FK yang menunggu bisa dipasang.
--- `_baseline_warnings` hanya berisi objek yang belum berhasil dipasang.
+-- _baseline_warnings hanya berisi objek yang belum berhasil dipasang.
 --
 -- Yang TIDAK dilakukan: seed data, dan RLS/policy (itu tugas 0001).
 -- ==========================================================================
