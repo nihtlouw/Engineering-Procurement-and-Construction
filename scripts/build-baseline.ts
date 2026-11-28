@@ -12,11 +12,11 @@
  *
  * 1. CREATE TABLE IF NOT EXISTS membuat tabel yang belum ada tanpa mengganti
  *    tabel/data lama.
- * 2. Semua index ditunda sampai PENAMBAL KOLOM selesai, agar index pada kolom
- *    baru (mis. company_id atau stage) tidak menggagalkan baseline.
- * 3. Kunci asing dipasang setelah kolom dan index; kegagalan objek dicatat di
+ * 2. Kolom yang dimiliki migrasi bernomor tidak didahului baseline; migrasi tetap
+ *    bertanggung jawab atas backfill, default, dan constraint-nya.
+ * 3. Semua index ditunda sampai kolom hasil migrasi tersedia.
+ * 4. Kunci asing dipasang setelah kolom dan index; kegagalan objek dicatat di
  *    _baseline_warnings agar masalah dapat diperiksa secara eksplisit.
- * 4. Penambal kolom menambahkan kolom yang belum ada tanpa mengubah baris lama.
  */
 import { execFileSync } from "node:child_process";
 import { mkdtempSync, readFileSync, readdirSync, rmSync, writeFileSync } from "node:fs";
@@ -72,6 +72,19 @@ export function transform(source: string): string {
   }
   body = body.replace(/CREATE (?:UNIQUE )?INDEX IF NOT EXISTS "[^"]+" ON "[^"]+"[^;]*;[ \t]*\r?\n?/gi, "");
 
+  // Jangan tambal kolom yang memiliki migrasi khusus: migrasi tersebut mungkin
+  // perlu backfill data sebelum menetapkan NOT NULL atau constraint.
+  const migrationOwnedColumns = new Set<string>();
+  for (const file of readdirSync(DRIZZLE).filter((name) => name.endsWith(".sql") && name !== path.basename(OUT))) {
+    const migrationSql = readFileSync(path.join(DRIZZLE, file), "utf8");
+    const addColumn = /ALTER\s+TABLE\s+(?:"([^"]+)"|([a-z_][a-z0-9_]*|%I))\s+ADD\s+COLUMN(?:\s+IF\s+NOT\s+EXISTS)?\s+(?:"([^"]+)"|([a-z_][a-z0-9_]*))/gi;
+    for (const match of migrationSql.matchAll(addColumn)) {
+      const table = match[1] ?? match[2]!;
+      const column = match[3] ?? match[4]!;
+      migrationOwnedColumns.add((table === "%I" ? "*" : table) + "." + column);
+    }
+  }
+
   /* Kumpulkan FK. drizzle-kit dapat menuliskannya dalam DUA bentuk:
      (a) inline di dalam CREATE TABLE:  , CONSTRAINT "x" FOREIGN KEY (...) REFERENCES ...
      (b) ALTER TABLE ... ADD CONSTRAINT "x" FOREIGN KEY ...
@@ -124,6 +137,7 @@ export function transform(source: string): string {
       const col = line.match(/^\s*"([a-z0-9_]+)"\s+(.*?),?\s*$/);
       if (!col) continue;
       const name = col[1]!;
+      if (migrationOwnedColumns.has(table + "." + name) || migrationOwnedColumns.has("*." + name)) continue;
       let definition = col[2]!.replace(/,\s*$/, "").trim();
       // Kolom turunan (GENERATED ... STORED) tidak bisa ditambal begitu saja.
       if (/GENERATED ALWAYS/i.test(definition)) continue;
@@ -225,9 +239,6 @@ ${colRows}
                       AND column_name = spec.colname) THEN
       BEGIN
         EXECUTE format('ALTER TABLE %I ADD COLUMN %I %s', spec.tbl, spec.colname, spec.definition);
-        INSERT INTO _baseline_warnings (kind, object, detail)
-        VALUES ('column_added', spec.tbl || '.' || spec.colname, spec.definition)
-        ON CONFLICT DO NOTHING;
       EXCEPTION WHEN others THEN
         INSERT INTO _baseline_warnings (kind, object, detail)
         VALUES ('column_skipped', spec.tbl || '.' || spec.colname, SQLERRM)
