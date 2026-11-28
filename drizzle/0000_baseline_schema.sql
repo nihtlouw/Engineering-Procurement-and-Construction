@@ -887,7 +887,7 @@ BEGIN
       ('users', 'role', 'text'),
       ('users', 'title', 'text'),
       ('users', 'is_active', 'boolean DEFAULT true'),
-      ('users', 'created_at', 'timestamp with time zone DEFAULT now()'),
+      ('users', 'created_at', 'timestamp with time zone DEFAULT now()')
     ) AS t(tbl, colname, definition)
   LOOP
     IF NOT EXISTS (SELECT 1 FROM information_schema.columns
