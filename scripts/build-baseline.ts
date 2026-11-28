@@ -134,15 +134,6 @@ export function transform(source: string): string {
   });
   body = body.replace(/;;\s*\n/g, ";\n").replace(/\);\s*\n;\s*/g, ");\n").replace(/\n{3,}/g, "\n\n");
 
-  // Tabel yang dibuat eksplisit oleh migrasi bernomor tidak boleh dibuat
-  // sebagian oleh baseline lebih dulu. Jika dibuat di sini, CREATE TABLE IF
-  // NOT EXISTS dalam migrasi akan melewatinya dan kolom/constraint migrasi
-  // tidak pernah diterapkan. Biarkan migrasi pemilik tabel membuatnya.
-  body = body.replace(
-    /CREATE TABLE IF NOT EXISTS "([a-z0-9_]+)" \(([\s\S]*?)\n\);[ \t]*\r?\n?/gi,
-    (whole, table: string) => migrationCreatedTables.has(table) ? "" : whole,
-  );
-
   // Kumpulkan kolom per tabel untuk blok penambal.
   type Col = { table: string; name: string; definition: string };
   const cols: Col[] = [];
@@ -162,6 +153,15 @@ export function transform(source: string): string {
       cols.push({ table, name, definition });
     }
   }
+
+  // Tabel yang dibuat eksplisit oleh migrasi bernomor tidak boleh dibuat
+  // sebagian oleh baseline lebih dulu. Kumpulkan kolomnya di atas untuk dapat
+  // memperbaiki versi lama yang SUDAH ada, tetapi biarkan migrasi membuat tabel
+  // baru agar tidak melewati kolom/constraint pemilik migrasi.
+  body = body.replace(
+    /CREATE TABLE IF NOT EXISTS "([a-z0-9_]+)" \(([\s\S]*?)\n\);[ \t]*\r?\n?/gi,
+    (whole, table: string) => migrationCreatedTables.has(table) ? "" : whole,
+  );
 
   const quote = (value: string) => `'${value.replace(/'/g, "''")}'`;
 
