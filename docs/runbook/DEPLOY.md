@@ -1,10 +1,22 @@
 # Runbook deploy — S1 / S2a / S2b / S3 / hardening-1 / master data
 
+## Jalur migrasi database lama (tanpa reset)
+
+Runner `npm run db:migrate` memakai urutan berikut:
+
+1. `0000_baseline_schema.sql` menyiapkan tabel/kolom dasar, tetapi tidak membuat tabel yang menjadi tanggung jawab migrasi bernomor dan tidak mendahului kolom yang perlu di-backfill.
+2. Migrasi `0000_tenant_foundation.sql` sampai `0011_password_reset_tokens.sql` berjalan sesuai urutan nama file; setiap file dicatat di `_migrations`.
+3. Baseline dijalankan kembali untuk memasang index dan foreign key setelah seluruh kolom/tabel pemilik migrasi tersedia. Kegagalan objek dicatat di `_baseline_warnings`; warning harus diperiksa dan diselesaikan sebelum deploy.
+
+Jalur ini bersifat inkremental dan tidak menjalankan `reset-schema.sql`, `DROP TABLE`, atau menghapus data bisnis. Untuk Neon SQL Editor, gunakan `npm run db:migrate:sql` **tanpa** `--fresh`; hasilnya memuat baseline, migrasi bernomor, lalu finalisasi baseline.
+
+> **Jangan gunakan `npm run db:migrate:sql -- --fresh` pada database yang berisi data nyata atau campuran.** Mode tersebut menjalankan `scripts/sql/reset-schema.sql` dan menghapus semua objek serta data pada skema `public`. Gunakan hanya pada database uji kosong yang memang boleh di-reset.
+
 ## Urutan (jangan dibalik)
 
 1. **Backup** database produksi (snapshot + uji restore). Migrasi S1 menambah kolom `NOT NULL` + backfill; tidak ada down script.
 2. Set environment di Vercel: `DATABASE_URL`, `FILE_SIGNING_SECRET` (≥ 32 char acak), dan untuk S3 `FILE_STORAGE_DRIVER=s3` + kredensial bucket privat. Pastikan `SEED_DEMO_PASSWORD` **tidak** diset di production.
-3. Jalankan migrasi dari mesin yang punya akses DB (bukan dari Vercel runtime). Runner otomatis menerapkan `0000 → 0007`:
+3. Jalankan migrasi dari mesin yang punya akses DB (bukan dari Vercel runtime). Runner otomatis menerapkan baseline → `0000 → 0011` → finalisasi baseline:
    ```bash
    npm ci
    cp .env.example .env.local   # isi DATABASE_URL produksi
