@@ -11,6 +11,7 @@
 -- pada database yang SUDAH berisi data ia hanya menambah yang belum ada:
 --   * tabel  -> CREATE TABLE IF NOT EXISTS (tabel lama dilewati, data utuh)
 --   * kolom  -> blok PENAMBAL KOLOM (hanya kolom yang hilang)
+--   * index  -> dibuat setelah penambal kolom; kegagalan dicatat
 --   * FK     -> blok terpisah, dilewati bila kolomnya belum ada (dicatat)
 -- Semua penyesuaian dicatat di tabel `_baseline_warnings`; periksa setelah
 -- menjalankan berkas ini.
@@ -742,40 +743,6 @@ CREATE TABLE IF NOT EXISTS "variation_orders" (
 	CONSTRAINT "variation_orders_code_unique" UNIQUE("code")
 );
 
-CREATE INDEX IF NOT EXISTS "auth_events_email_time_idx" ON "auth_events" USING btree ("email","created_at");
-CREATE UNIQUE INDEX IF NOT EXISTS "budget_phasing_unique" ON "budget_phasing" USING btree ("budget_line_id","period_start");
-CREATE UNIQUE INDEX IF NOT EXISTS "budget_version_unique" ON "budget_versions" USING btree ("project_id","type","version_no");
-CREATE UNIQUE INDEX IF NOT EXISTS "clients_company_code_idx" ON "clients" USING btree ("company_id","code");
-CREATE UNIQUE INDEX IF NOT EXISTS "contract_terms_project_sort_idx" ON "contract_terms" USING btree ("company_id","project_id","sort_order");
-CREATE INDEX IF NOT EXISTS "contract_terms_project_idx" ON "contract_terms" USING btree ("company_id","project_id","type");
-CREATE UNIQUE INDEX IF NOT EXISTS "cost_categories_company_code_idx" ON "cost_categories" USING btree ("company_id","code");
-CREATE UNIQUE INDEX IF NOT EXISTS "document_photo_links_unique" ON "document_photo_links" USING btree ("document_id","field_photo_id");
-CREATE INDEX IF NOT EXISTS "document_photo_links_document_idx" ON "document_photo_links" USING btree ("company_id","document_id","sort_order");
-CREATE UNIQUE INDEX IF NOT EXISTS "document_templates_company_code_idx" ON "document_templates" USING btree ("company_id","code") WHERE company_id IS NOT NULL;
-CREATE UNIQUE INDEX IF NOT EXISTS "document_templates_system_code_idx" ON "document_templates" USING btree ("code") WHERE company_id IS NULL;
-CREATE INDEX IF NOT EXISTS "document_templates_company_active_idx" ON "document_templates" USING btree ("company_id","is_active","code");
-CREATE INDEX IF NOT EXISTS "documents_template_idx" ON "documents" USING btree ("company_id","template_id");
-CREATE INDEX IF NOT EXISTS "documents_project_status_idx" ON "documents" USING btree ("company_id","project_id","status");
-CREATE INDEX IF NOT EXISTS "field_photos_project_date_idx" ON "field_photos" USING btree ("company_id","project_id","captured_at","category");
-CREATE INDEX IF NOT EXISTS "field_photos_selected_idx" ON "field_photos" USING btree ("company_id","project_id","is_selected_for_report");
-CREATE UNIQUE INDEX IF NOT EXISTS "field_photos_file_unique" ON "field_photos" USING btree ("company_id","file_id");
-CREATE INDEX IF NOT EXISTS "invitations_company_email_idx" ON "invitations" USING btree ("company_id","email");
-CREATE UNIQUE INDEX IF NOT EXISTS "membership_company_user_unique" ON "memberships" USING btree ("company_id","user_id");
-CREATE INDEX IF NOT EXISTS "memberships_user_idx" ON "memberships" USING btree ("user_id","status");
-CREATE UNIQUE INDEX IF NOT EXISTS "opportunities_company_code_idx" ON "opportunities" USING btree ("company_id","code");
-CREATE INDEX IF NOT EXISTS "password_reset_tokens_user_idx" ON "password_reset_tokens" USING btree ("user_id","created_at");
-CREATE INDEX IF NOT EXISTS "password_reset_tokens_expires_idx" ON "password_reset_tokens" USING btree ("expires_at");
-CREATE INDEX IF NOT EXISTS "po_items_po_idx" ON "po_items" USING btree ("purchase_record_id","sort_order");
-CREATE UNIQUE INDEX IF NOT EXISTS "project_member_unique" ON "project_members" USING btree ("project_id","user_id","project_role");
-CREATE UNIQUE INDEX IF NOT EXISTS "project_wbs_calendars_version_idx" ON "project_wbs_calendars" USING btree ("company_id","project_id","version");
-CREATE UNIQUE INDEX IF NOT EXISTS "projects_company_code_idx" ON "projects" USING btree ("company_id","code");
-CREATE UNIQUE INDEX IF NOT EXISTS "schedule_items_project_code_idx" ON "schedule_items" USING btree ("company_id","project_id","code") WHERE code IS NOT NULL;
-CREATE INDEX IF NOT EXISTS "schedule_items_project_level_idx" ON "schedule_items" USING btree ("company_id","project_id","level","sort_order");
-CREATE INDEX IF NOT EXISTS "schedule_items_parent_idx" ON "schedule_items" USING btree ("company_id","parent_id");
-CREATE UNIQUE INDEX IF NOT EXISTS "units_company_code_idx" ON "units" USING btree ("company_id","code");
-CREATE INDEX IF NOT EXISTS "variation_lines_order_idx" ON "variation_order_lines" USING btree ("variation_order_id","sort_order");
-CREATE INDEX IF NOT EXISTS "variation_orders_project_idx" ON "variation_orders" USING btree ("company_id","project_id","status");
-
 -- Catatan penyesuaian baseline (FK dilewati, kolom ditambal).
 create table if not exists _baseline_warnings (
   kind      text not null,
@@ -1391,6 +1358,81 @@ BEGIN
 END $repair$;
 
 -- --------------------------------------------------------------------------
+-- INDEX: dibuat SETELAH penambal kolom. Kegagalan dicatat untuk audit.
+-- --------------------------------------------------------------------------
+DO $indexes$
+DECLARE
+  spec record;
+BEGIN
+  FOR spec IN
+    SELECT * FROM (VALUES
+      ('auth_events', 'auth_events_email_time_idx', 'CREATE INDEX IF NOT EXISTS "auth_events_email_time_idx" ON "auth_events" USING btree ("email","created_at")'),
+      ('budget_phasing', 'budget_phasing_unique', 'CREATE UNIQUE INDEX IF NOT EXISTS "budget_phasing_unique" ON "budget_phasing" USING btree ("budget_line_id","period_start")'),
+      ('budget_versions', 'budget_version_unique', 'CREATE UNIQUE INDEX IF NOT EXISTS "budget_version_unique" ON "budget_versions" USING btree ("project_id","type","version_no")'),
+      ('clients', 'clients_company_code_idx', 'CREATE UNIQUE INDEX IF NOT EXISTS "clients_company_code_idx" ON "clients" USING btree ("company_id","code")'),
+      ('contract_terms', 'contract_terms_project_sort_idx', 'CREATE UNIQUE INDEX IF NOT EXISTS "contract_terms_project_sort_idx" ON "contract_terms" USING btree ("company_id","project_id","sort_order")'),
+      ('contract_terms', 'contract_terms_project_idx', 'CREATE INDEX IF NOT EXISTS "contract_terms_project_idx" ON "contract_terms" USING btree ("company_id","project_id","type")'),
+      ('cost_categories', 'cost_categories_company_code_idx', 'CREATE UNIQUE INDEX IF NOT EXISTS "cost_categories_company_code_idx" ON "cost_categories" USING btree ("company_id","code")'),
+      ('document_photo_links', 'document_photo_links_unique', 'CREATE UNIQUE INDEX IF NOT EXISTS "document_photo_links_unique" ON "document_photo_links" USING btree ("document_id","field_photo_id")'),
+      ('document_photo_links', 'document_photo_links_document_idx', 'CREATE INDEX IF NOT EXISTS "document_photo_links_document_idx" ON "document_photo_links" USING btree ("company_id","document_id","sort_order")'),
+      ('document_templates', 'document_templates_company_code_idx', 'CREATE UNIQUE INDEX IF NOT EXISTS "document_templates_company_code_idx" ON "document_templates" USING btree ("company_id","code") WHERE company_id IS NOT NULL'),
+      ('document_templates', 'document_templates_system_code_idx', 'CREATE UNIQUE INDEX IF NOT EXISTS "document_templates_system_code_idx" ON "document_templates" USING btree ("code") WHERE company_id IS NULL'),
+      ('document_templates', 'document_templates_company_active_idx', 'CREATE INDEX IF NOT EXISTS "document_templates_company_active_idx" ON "document_templates" USING btree ("company_id","is_active","code")'),
+      ('documents', 'documents_template_idx', 'CREATE INDEX IF NOT EXISTS "documents_template_idx" ON "documents" USING btree ("company_id","template_id")'),
+      ('documents', 'documents_project_status_idx', 'CREATE INDEX IF NOT EXISTS "documents_project_status_idx" ON "documents" USING btree ("company_id","project_id","status")'),
+      ('field_photos', 'field_photos_project_date_idx', 'CREATE INDEX IF NOT EXISTS "field_photos_project_date_idx" ON "field_photos" USING btree ("company_id","project_id","captured_at","category")'),
+      ('field_photos', 'field_photos_selected_idx', 'CREATE INDEX IF NOT EXISTS "field_photos_selected_idx" ON "field_photos" USING btree ("company_id","project_id","is_selected_for_report")'),
+      ('field_photos', 'field_photos_file_unique', 'CREATE UNIQUE INDEX IF NOT EXISTS "field_photos_file_unique" ON "field_photos" USING btree ("company_id","file_id")'),
+      ('invitations', 'invitations_company_email_idx', 'CREATE INDEX IF NOT EXISTS "invitations_company_email_idx" ON "invitations" USING btree ("company_id","email")'),
+      ('memberships', 'membership_company_user_unique', 'CREATE UNIQUE INDEX IF NOT EXISTS "membership_company_user_unique" ON "memberships" USING btree ("company_id","user_id")'),
+      ('memberships', 'memberships_user_idx', 'CREATE INDEX IF NOT EXISTS "memberships_user_idx" ON "memberships" USING btree ("user_id","status")'),
+      ('opportunities', 'opportunities_company_code_idx', 'CREATE UNIQUE INDEX IF NOT EXISTS "opportunities_company_code_idx" ON "opportunities" USING btree ("company_id","code")'),
+      ('password_reset_tokens', 'password_reset_tokens_user_idx', 'CREATE INDEX IF NOT EXISTS "password_reset_tokens_user_idx" ON "password_reset_tokens" USING btree ("user_id","created_at")'),
+      ('password_reset_tokens', 'password_reset_tokens_expires_idx', 'CREATE INDEX IF NOT EXISTS "password_reset_tokens_expires_idx" ON "password_reset_tokens" USING btree ("expires_at")'),
+      ('po_items', 'po_items_po_idx', 'CREATE INDEX IF NOT EXISTS "po_items_po_idx" ON "po_items" USING btree ("purchase_record_id","sort_order")'),
+      ('project_members', 'project_member_unique', 'CREATE UNIQUE INDEX IF NOT EXISTS "project_member_unique" ON "project_members" USING btree ("project_id","user_id","project_role")'),
+      ('project_wbs_calendars', 'project_wbs_calendars_version_idx', 'CREATE UNIQUE INDEX IF NOT EXISTS "project_wbs_calendars_version_idx" ON "project_wbs_calendars" USING btree ("company_id","project_id","version")'),
+      ('projects', 'projects_company_code_idx', 'CREATE UNIQUE INDEX IF NOT EXISTS "projects_company_code_idx" ON "projects" USING btree ("company_id","code")'),
+      ('schedule_items', 'schedule_items_project_code_idx', 'CREATE UNIQUE INDEX IF NOT EXISTS "schedule_items_project_code_idx" ON "schedule_items" USING btree ("company_id","project_id","code") WHERE code IS NOT NULL'),
+      ('schedule_items', 'schedule_items_project_level_idx', 'CREATE INDEX IF NOT EXISTS "schedule_items_project_level_idx" ON "schedule_items" USING btree ("company_id","project_id","level","sort_order")'),
+      ('schedule_items', 'schedule_items_parent_idx', 'CREATE INDEX IF NOT EXISTS "schedule_items_parent_idx" ON "schedule_items" USING btree ("company_id","parent_id")'),
+      ('units', 'units_company_code_idx', 'CREATE UNIQUE INDEX IF NOT EXISTS "units_company_code_idx" ON "units" USING btree ("company_id","code")'),
+      ('variation_order_lines', 'variation_lines_order_idx', 'CREATE INDEX IF NOT EXISTS "variation_lines_order_idx" ON "variation_order_lines" USING btree ("variation_order_id","sort_order")'),
+      ('variation_orders', 'variation_orders_project_idx', 'CREATE INDEX IF NOT EXISTS "variation_orders_project_idx" ON "variation_orders" USING btree ("company_id","project_id","status")')
+    ) AS t(tbl, idxname, ddl)
+  LOOP
+    IF EXISTS (
+      SELECT 1 FROM pg_class i JOIN pg_namespace n ON n.oid = i.relnamespace
+      WHERE n.nspname = 'public' AND i.relname = spec.idxname AND i.relkind = 'i'
+    ) AND NOT EXISTS (
+      SELECT 1 FROM pg_class i
+      JOIN pg_namespace n ON n.oid = i.relnamespace
+      JOIN pg_index x ON x.indexrelid = i.oid
+      JOIN pg_class t ON t.oid = x.indrelid
+      WHERE n.nspname = 'public' AND i.relname = spec.idxname AND t.relname = spec.tbl
+    ) THEN
+      INSERT INTO _baseline_warnings (kind, object, detail)
+      VALUES ('index_name_conflict', spec.idxname, 'nama index sudah dipakai tabel lain')
+      ON CONFLICT DO NOTHING;
+    ELSIF NOT EXISTS (
+      SELECT 1 FROM pg_class i
+      JOIN pg_namespace n ON n.oid = i.relnamespace
+      JOIN pg_index x ON x.indexrelid = i.oid
+      JOIN pg_class t ON t.oid = x.indrelid
+      WHERE n.nspname = 'public' AND i.relname = spec.idxname AND t.relname = spec.tbl
+    ) THEN
+      BEGIN
+        EXECUTE spec.ddl;
+      EXCEPTION WHEN others THEN
+        INSERT INTO _baseline_warnings (kind, object, detail)
+        VALUES ('index_skipped', spec.idxname, SQLERRM)
+        ON CONFLICT DO NOTHING;
+      END;
+    END IF;
+  END LOOP;
+END $indexes$;
+
+-- --------------------------------------------------------------------------
 -- Kunci asing: ditambahkan TERPISAH, hanya bila belum ada, dan hanya bila
 -- kolom yang dirujuk benar-benar ada. FK ke kolom yang belum ada DILEWATI dan
 -- dicatat — bukan menggagalkan seluruh migrasi (database hasil skema lama).
@@ -1506,7 +1548,8 @@ BEGIN
       ) parts
      WHERE col <> ''
        AND NOT EXISTS (SELECT 1 FROM information_schema.columns
-                        WHERE table_schema = 'public' AND column_name = col);
+                        WHERE table_schema = 'public' AND table_name = spec.tbl
+                          AND column_name = col);
 
     IF missing IS NOT NULL THEN
       INSERT INTO _baseline_warnings (kind, object, detail)
@@ -1519,7 +1562,13 @@ BEGIN
     ELSIF NOT EXISTS (SELECT 1 FROM pg_constraint
                        WHERE conname = left(spec.conname, 63)
                          AND conrelid = to_regclass(format('public.%I', spec.tbl))) THEN
-      EXECUTE format('ALTER TABLE %I ADD CONSTRAINT %I ', spec.tbl, left(spec.conname, 63)) || spec.clause;
+      BEGIN
+        EXECUTE format('ALTER TABLE %I ADD CONSTRAINT %I ', spec.tbl, left(spec.conname, 63)) || spec.clause;
+      EXCEPTION WHEN others THEN
+        INSERT INTO _baseline_warnings (kind, object, detail)
+        VALUES ('fk_skipped', spec.conname, SQLERRM)
+        ON CONFLICT DO NOTHING;
+      END;
     END IF;
   END LOOP;
 END $baseline$;
