@@ -242,7 +242,7 @@ create table if not exists _baseline_warnings (
 -- PENAMBAL KOLOM: hanya kolom dasar yang bukan milik migrasi bernomor.
 -- Kolom migration-owned tidak disentuh agar migrasi dapat melakukan backfill,
 -- mengisi default, lalu menetapkan constraint dengan urutan yang benar.
--- Kegagalan menambal kolom dicatat di `_baseline_warnings`.
+-- Kegagalan menambal kolom dicatat di _baseline_warnings.
 -- --------------------------------------------------------------------------
 DO $repair$
 DECLARE
