@@ -17,15 +17,21 @@ import { afterEach, describe, expect, it } from "vitest";
 const DRIZZLE = path.join(process.cwd(), "drizzle");
 const files = readdirSync(DRIZZLE).filter((file) => file.endsWith(".sql")).sort();
 
-/** Menjalankan seluruh berkas sesuai urutan nama (mirip `migrate-sql.ts`). */
+/** Baseline pra-migrasi + migrasi bernomor + finalisasi baseline. */
 async function runChain(db: PGlite) {
-  for (const file of files) {
+  const baseline = "0000_baseline_schema.sql";
+  const ordered = files.filter((file) => file !== baseline);
+  const runFile = async (file: string) => {
     try {
       await db.exec(readFileSync(path.join(DRIZZLE, file), "utf8"));
     } catch (error) {
       throw new Error(`${file}: ${error instanceof Error ? error.message : String(error)}`);
     }
-  }
+  };
+
+  if (files.includes(baseline)) await runFile(baseline);
+  for (const file of ordered) await runFile(file);
+  if (files.includes(baseline)) await runFile(baseline);
 }
 
 async function tableCount(db: PGlite) {
@@ -76,17 +82,36 @@ describe("rantai migrasi pada database LAMA berisi data", () => {
         role text, title text, is_active boolean default true, created_at timestamptz default now());
       create table companies (id uuid primary key default gen_random_uuid(), slug text unique,
         name text, legal_name text, created_at timestamptz default now());
-      create table projects (id text primary key, company_id uuid, code text, title text);
-      create table clients (id text primary key, company_id uuid, code text, legal_name text);
+      -- Proyek dan klien lama TIDAK punya company_id; stage juga belum ada.
+      create table projects (id text primary key, code text, title text, contract_value numeric(18,2));
+      create table clients (id text primary key, code text, legal_name text);
       insert into companies (slug, name, legal_name) values ('demo', 'Demo', 'Demo');
       insert into users (id, name, email, password_hash, role, title)
         values ('u1', 'Lama', 'lama@x.id', 'x', 'ADMIN', 'Adm');
+      insert into clients (id, code, legal_name) values ('c-old', 'C-OLD', 'Klien lama');
+      insert into projects (id, code, title, contract_value)
+        values ('p-old', 'P-OLD', 'Proyek lama', 900000);
     `);
     await runChain(db);
     // Data lama harus TETAP ada — migrasi menambah, bukan mengganti.
     const users = await db.query<{ n: number }>("select count(*)::int as n from users");
     expect(Number(users.rows[0]?.n)).toBe(1);
     expect(await tableCount(db)).toBe(43);
+
+    const [company] = (await db.query<{ id: string }>("select id from companies where slug='default'")).rows;
+    const project = (await db.query<{ company_id: string; stage: string; contract_value_current: string }>(
+      "select company_id, stage, contract_value_current from projects where id='p-old'",
+    )).rows[0];
+    const client = (await db.query<{ company_id: string }>(
+      "select company_id from clients where id='c-old'",
+    )).rows[0];
+    expect(project.company_id).toBe(company.id);
+    expect(client.company_id).toBe(company.id);
+    expect(project.stage).toBe("AWAITING_KICKOFF");
+    expect(project.contract_value_current).toBe("900000.00");
+
+    const warnings = await db.query<{ n: number }>("select count(*)::int as n from _baseline_warnings");
+    expect(warnings.rows[0]?.n).toBe(0);
   }, 120_000);
 });
 
