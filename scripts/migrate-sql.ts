@@ -15,9 +15,9 @@
  *   idempoten (`IF NOT EXISTS`, `DO $$`, `CREATE OR REPLACE`). Bila satu
  *   pernyataan gagal, periksa pesannya lalu jalankan ulang — yang sudah
  *   diterapkan akan dilewati karena idempoten.
- * - Skrip sengaja TIDAK membungkus semuanya dalam satu transaksi: beberapa
- *   migrasi memakai DDL panjang dan komentar; menjalankan per berkas lebih mudah
- *   didiagnosis bila ada yang gagal.
+ * - Baseline dijalankan sebelum dan sesudah migrasi: pertama untuk tabel/kolom
+ *   dasar, kedua untuk finalisasi index/FK setelah backfill. Kolom yang dikelola
+ *   migrasi bernomor tidak didahului baseline.
  *
  * MODE `--fresh` (untuk database yang skemanya TIDAK cocok dengan migrasi):
  *   npm run db:migrate:sql -- --fresh > migrate.sql
@@ -96,6 +96,19 @@ function main() {
       `-- ${file}`,
       "-- ---------------------------------------------------------------------------",
       sql,
+      "",
+    );
+  }
+
+  // Jalankan baseline sekali lagi setelah 0000-0011. Kolom yang menjadi
+  // tanggung jawab migrasi sudah di-backfill; sekarang index dan FK yang
+  // menunggu bisa dipasang. Tidak menghapus atau mengganti data.
+  if (selected.includes(baseline)) {
+    out.push(
+      "-- ---------------------------------------------------------------------------",
+      "-- FINALISASI BASELINE SETELAH MIGRASI",
+      "-- ---------------------------------------------------------------------------",
+      readFileSync(path.join(DIR, baseline), "utf8").trimEnd(),
       "",
     );
   }
