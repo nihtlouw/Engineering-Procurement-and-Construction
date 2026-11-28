@@ -43,8 +43,6 @@ CREATE TABLE IF NOT EXISTS "activity_logs" (
 	"created_at" timestamp with time zone DEFAULT now() NOT NULL
 );
 
-
-
 CREATE TABLE IF NOT EXISTS "budget_lines" (
 	"id" text PRIMARY KEY NOT NULL,
 	"company_id" uuid DEFAULT app_current_company_id() NOT NULL,
@@ -64,8 +62,6 @@ CREATE TABLE IF NOT EXISTS "budget_lines" (
 	"wbs_item_id" text,
 	"keywords" text
 );
-
-
 
 CREATE TABLE IF NOT EXISTS "budget_versions" (
 	"id" text PRIMARY KEY NOT NULL,
@@ -127,8 +123,6 @@ CREATE TABLE IF NOT EXISTS "clients" (
 	"deleted_at" timestamp with time zone,
 	"created_at" timestamp with time zone DEFAULT now() NOT NULL
 );
-
-
 
 CREATE TABLE IF NOT EXISTS "company_settings" (
 	"id" text PRIMARY KEY NOT NULL,
@@ -208,14 +202,6 @@ CREATE TABLE IF NOT EXISTS "customer_payments" (
 	"created_by_id" text NOT NULL,
 	"created_at" timestamp with time zone DEFAULT now() NOT NULL
 );
-
-
-
-
-
-
-
-
 
 CREATE TABLE IF NOT EXISTS "documents" (
 	"id" text PRIMARY KEY NOT NULL,
@@ -325,8 +311,6 @@ CREATE TABLE IF NOT EXISTS "expenses" (
 	CONSTRAINT "expenses_client_uuid_unique" UNIQUE("client_uuid")
 );
 
-
-
 CREATE TABLE IF NOT EXISTS "file_objects" (
 	"id" text PRIMARY KEY NOT NULL,
 	"company_id" uuid DEFAULT app_current_company_id() NOT NULL,
@@ -356,10 +340,6 @@ CREATE TABLE IF NOT EXISTS "handover_items" (
 	"is_done" boolean DEFAULT false NOT NULL
 );
 
-
-
-
-
 CREATE TABLE IF NOT EXISTS "notifications" (
 	"id" text PRIMARY KEY NOT NULL,
 	"company_id" uuid DEFAULT app_current_company_id() NOT NULL,
@@ -388,10 +368,6 @@ CREATE TABLE IF NOT EXISTS "opportunities" (
 	"created_at" timestamp with time zone DEFAULT now() NOT NULL
 );
 
-
-
-
-
 CREATE TABLE IF NOT EXISTS "progress_updates" (
 	"id" text PRIMARY KEY NOT NULL,
 	"company_id" uuid DEFAULT app_current_company_id() NOT NULL,
@@ -418,8 +394,6 @@ CREATE TABLE IF NOT EXISTS "project_members" (
 	"start_date" date,
 	"end_date" date
 );
-
-
 
 CREATE TABLE IF NOT EXISTS "projects" (
 	"id" text PRIMARY KEY NOT NULL,
@@ -545,10 +519,6 @@ CREATE TABLE IF NOT EXISTS "users" (
 	"created_at" timestamp with time zone DEFAULT now() NOT NULL,
 	CONSTRAINT "users_email_unique" UNIQUE("email")
 );
-
-
-
-
 
 -- Catatan penyesuaian baseline (FK dilewati, kolom ditambal).
 create table if not exists _baseline_warnings (
@@ -1049,7 +1019,7 @@ BEGIN
       ('variation_orders', 'created_by_id', 'text'),
       ('variation_orders', 'created_at', 'timestamp with time zone DEFAULT now()'),
       ('variation_orders', 'updated_at', 'timestamp with time zone DEFAULT now()')
-) AS t(tbl, colname, definition)
+    ) AS t(tbl, colname, definition)
   LOOP
     IF NOT EXISTS (SELECT 1 FROM information_schema.columns
                     WHERE table_schema = 'public' AND table_name = spec.tbl
@@ -1116,44 +1086,22 @@ BEGIN
       ('variation_orders', 'variation_orders_project_idx', 'CREATE INDEX IF NOT EXISTS "variation_orders_project_idx" ON "variation_orders" USING btree ("company_id","project_id","status")')
     ) AS t(tbl, idxname, ddl)
   LOOP
-    IF EXISTS (
-      SELECT 1 FROM pg_class i JOIN pg_namespace n ON n.oid = i.relnamespace
-      WHERE n.nspname = 'public' AND i.relname = spec.idxname AND i.relkind = 'i'
-    ) AND NOT EXISTS (
-      SELECT 1 FROM pg_class i
-      JOIN pg_namespace n ON n.oid = i.relnamespace
-      JOIN pg_index x ON x.indexrelid = i.oid
-      JOIN pg_class t ON t.oid = x.indrelid
-      WHERE n.nspname = 'public' AND i.relname = spec.idxname AND t.relname = spec.tbl
-    ) THEN
-      INSERT INTO _baseline_warnings (kind, object, detail)
-      VALUES ('index_name_conflict', spec.idxname, 'nama index sudah dipakai tabel lain')
-      ON CONFLICT DO NOTHING;
-    ELSIF NOT EXISTS (
-      SELECT 1 FROM pg_class i
-      JOIN pg_namespace n ON n.oid = i.relnamespace
-      JOIN pg_index x ON x.indexrelid = i.oid
-      JOIN pg_class t ON t.oid = x.indrelid
-      WHERE n.nspname = 'public' AND i.relname = spec.idxname AND t.relname = spec.tbl
-    ) THEN
+    IF EXISTS (SELECT 1 FROM pg_class i JOIN pg_namespace n ON n.oid = i.relnamespace WHERE n.nspname = 'public' AND i.relname = spec.idxname AND i.relkind = 'i') AND NOT EXISTS (SELECT 1 FROM pg_class i JOIN pg_namespace n ON n.oid = i.relnamespace JOIN pg_index x ON x.indexrelid = i.oid JOIN pg_class t ON t.oid = x.indrelid WHERE n.nspname = 'public' AND i.relname = spec.idxname AND t.relname = spec.tbl) THEN
+      INSERT INTO _baseline_warnings (kind, object, detail) VALUES ('index_name_conflict', spec.idxname, 'nama index sudah dipakai tabel lain') ON CONFLICT DO NOTHING;
+    ELSIF NOT EXISTS (SELECT 1 FROM pg_class i JOIN pg_namespace n ON n.oid = i.relnamespace JOIN pg_index x ON x.indexrelid = i.oid JOIN pg_class t ON t.oid = x.indrelid WHERE n.nspname = 'public' AND i.relname = spec.idxname AND t.relname = spec.tbl) THEN
       BEGIN
         EXECUTE spec.ddl;
       EXCEPTION WHEN others THEN
-        INSERT INTO _baseline_warnings (kind, object, detail)
-        VALUES ('index_skipped', spec.idxname, SQLERRM)
-        ON CONFLICT DO NOTHING;
+        INSERT INTO _baseline_warnings (kind, object, detail) VALUES ('index_skipped', spec.idxname, SQLERRM) ON CONFLICT DO NOTHING;
       END;
     END IF;
-    IF EXISTS (SELECT 1 FROM pg_class i JOIN pg_namespace n ON n.oid = i.relnamespace JOIN pg_index x ON x.indexrelid = i.oid JOIN pg_class t ON t.oid = x.indrelid WHERE n.nspname='public' AND i.relname=spec.idxname AND t.relname=spec.tbl) THEN
-      DELETE FROM _baseline_warnings WHERE kind IN ('index_skipped','index_name_conflict') AND object=spec.idxname;
-    END IF;
+    IF EXISTS (SELECT 1 FROM pg_class i JOIN pg_namespace n ON n.oid = i.relnamespace JOIN pg_index x ON x.indexrelid = i.oid JOIN pg_class t ON t.oid = x.indrelid WHERE n.nspname = 'public' AND i.relname = spec.idxname AND t.relname = spec.tbl) THEN DELETE FROM _baseline_warnings WHERE kind IN ('index_skipped','index_name_conflict') AND object = spec.idxname; END IF;
   END LOOP;
 END $indexes$;
 
 -- --------------------------------------------------------------------------
--- Kunci asing: ditambahkan TERPISAH, hanya bila belum ada, dan hanya bila
--- kolom yang dirujuk benar-benar ada. FK ke kolom yang belum ada DILEWATI dan
--- dicatat — bukan menggagalkan seluruh migrasi (database hasil skema lama).
+-- Kunci asing: ditambahkan setelah kolom tersedia. Pengecekan kolom sumber
+-- dibatasi ke tabel yang benar; kegagalan FK dicatat untuk audit.
 -- --------------------------------------------------------------------------
 DO $baseline$
 DECLARE
@@ -1288,8 +1236,10 @@ BEGIN
         ON CONFLICT DO NOTHING;
       END;
     END IF;
-    IF EXISTS (SELECT 1 FROM pg_constraint WHERE conname=left(spec.conname,63) AND conrelid=to_regclass(format('public.%I',spec.tbl))) THEN
-      DELETE FROM _baseline_warnings WHERE kind='fk_skipped' AND object=spec.conname;
+    IF EXISTS (SELECT 1 FROM pg_constraint
+                WHERE conname = left(spec.conname, 63)
+                  AND conrelid = to_regclass(format('public.%I', spec.tbl))) THEN
+      DELETE FROM _baseline_warnings WHERE kind = 'fk_skipped' AND object = spec.conname;
     END IF;
   END LOOP;
 END $baseline$;
