@@ -211,8 +211,10 @@ export function transform(source: string): string {
 --   * tabel  -> CREATE TABLE IF NOT EXISTS (tabel lama dilewati, data utuh)
 --   * kolom  -> blok PENAMBAL KOLOM (hanya kolom yang hilang)
 --   * FK     -> blok terpisah, dilewati bila kolomnya belum ada (dicatat)
--- Semua penyesuaian dicatat di tabel \`_baseline_warnings\`; periksa setelah
--- menjalankan berkas ini.
+-- Kolom milik migrasi bernomor dan tabel yang dibuat migrasi tersebut sengaja
+-- dibiarkan untuk proses backfill/CREATE TABLE pemiliknya.
+-- Baseline dijalankan lagi setelah migrasi agar index/FK yang menunggu bisa dipasang.
+-- `_baseline_warnings` hanya berisi objek yang belum berhasil dipasang.
 --
 -- Yang TIDAK dilakukan: seed data, dan RLS/policy (itu tugas 0001).
 -- ==========================================================================
@@ -238,11 +240,10 @@ create table if not exists _baseline_warnings (
 );
 
 -- --------------------------------------------------------------------------
--- PENAMBAL KOLOM: tabel yang SUDAH ada tidak dibuat ulang oleh CREATE TABLE
--- IF NOT EXISTS, sehingga kolom yang belum pernah ada (mis. \`projects.stage\`)
--- tetap hilang dan migrasi berikutnya gagal "column ... does not exist".
--- Blok ini menambahkan kolom yang hilang TANPA menyentuh baris lama; setiap
--- penambalan dicatat di \`_baseline_warnings\`.
+-- PENAMBAL KOLOM: hanya kolom dasar yang bukan milik migrasi bernomor.
+-- Kolom migration-owned tidak disentuh agar migrasi dapat melakukan backfill,
+-- mengisi default, lalu menetapkan constraint dengan urutan yang benar.
+-- Kegagalan menambal kolom dicatat di `_baseline_warnings`.
 -- --------------------------------------------------------------------------
 DO $repair$
 DECLARE
@@ -274,7 +275,8 @@ ${colRows}
 END $repair$;
 
 -- --------------------------------------------------------------------------
--- INDEX: baru dibuat SETELAH penambal kolom. Kegagalan dicatat untuk audit.
+-- INDEX: dibuat setelah kolom tersedia. Jalankan baseline lagi setelah migrasi
+-- untuk memasang index yang menunggu tabel/kolom milik migrasi.
 -- --------------------------------------------------------------------------
 ${indexBlock}
 
