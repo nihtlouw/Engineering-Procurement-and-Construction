@@ -9,7 +9,7 @@
 --
 -- Berkas ini membuat SELURUH skema sehingga database kosong menjadi utuh, dan
 -- pada database yang SUDAH berisi data ia hanya menambah yang belum ada:
---   * tabel  -> CREATE TABLE IF NOT EXISTS (tabel lama dilewati, data utuh)
+--   * tabel  -> CREATE TABLE IF NOT EXISTS untuk tabel yang bukan milik migrasi
 --   * kolom  -> tambal kolom dasar yang tidak ditangani migrasi bernomor
 --   * index/FK -> dibuat setelah kolom tersedia; kegagalan dicatat
 -- Tabel dan kolom yang dikelola migrasi bernomor sengaja dibiarkan untuk pemiliknya.
