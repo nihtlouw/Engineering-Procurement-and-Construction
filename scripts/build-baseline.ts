@@ -75,6 +75,7 @@ export function transform(source: string): string {
   // Jangan tambal kolom yang memiliki migrasi khusus: migrasi tersebut mungkin
   // perlu backfill data sebelum menetapkan NOT NULL atau constraint.
   const migrationOwnedColumns = new Set<string>();
+  const migrationCreatedTables = new Set<string>();
   for (const file of readdirSync(DRIZZLE).filter((name) => name.endsWith(".sql") && name !== path.basename(OUT))) {
     const migrationSql = readFileSync(path.join(DRIZZLE, file), "utf8");
     const addColumn = /ALTER\s+TABLE\s+(?:"([^"]+)"|([a-z_][a-z0-9_]*|%I))\s+ADD\s+COLUMN(?:\s+IF\s+NOT\s+EXISTS)?\s+(?:"([^"]+)"|([a-z_][a-z0-9_]*))/gi;
@@ -82,6 +83,11 @@ export function transform(source: string): string {
       const table = match[1] ?? match[2]!;
       const column = match[3] ?? match[4]!;
       migrationOwnedColumns.add((table === "%I" ? "*" : table) + "." + column);
+    }
+
+    const createTable = /CREATE\s+TABLE\s+(?:IF\s+NOT\s+EXISTS\s+)?(?:"([^"]+)"|([a-z_][a-z0-9_]*))/gi;
+    for (const match of migrationSql.matchAll(createTable)) {
+      migrationCreatedTables.add(match[1] ?? match[2]!);
     }
   }
 
@@ -127,6 +133,15 @@ export function transform(source: string): string {
     return `CREATE TABLE IF NOT EXISTS "${table}" (${cleaned.replace(/,\s*$/, "")}\n);`;
   });
   body = body.replace(/;;\s*\n/g, ";\n").replace(/\);\s*\n;\s*/g, ");\n").replace(/\n{3,}/g, "\n\n");
+
+  // Tabel yang dibuat eksplisit oleh migrasi bernomor tidak boleh dibuat
+  // sebagian oleh baseline lebih dulu. Jika dibuat di sini, CREATE TABLE IF
+  // NOT EXISTS dalam migrasi akan melewatinya dan kolom/constraint migrasi
+  // tidak pernah diterapkan. Biarkan migrasi pemilik tabel membuatnya.
+  body = body.replace(
+    /CREATE TABLE IF NOT EXISTS "([a-z0-9_]+)" \(([\s\S]*?)\n\);[ \t]*\r?\n?/gi,
+    (whole, table: string) => migrationCreatedTables.has(table) ? "" : whole,
+  );
 
   // Kumpulkan kolom per tabel untuk blok penambal.
   type Col = { table: string; name: string; definition: string };
@@ -248,6 +263,12 @@ ${colRows}
         VALUES ('column_skipped', spec.tbl || '.' || spec.colname, SQLERRM)
         ON CONFLICT DO NOTHING;
       END;
+    END IF;
+    IF EXISTS (SELECT 1 FROM information_schema.columns
+                WHERE table_schema = 'public' AND table_name = spec.tbl
+                  AND column_name = spec.colname) THEN
+      DELETE FROM _baseline_warnings
+       WHERE kind = 'column_skipped' AND object = spec.tbl || '.' || spec.colname;
     END IF;
   END LOOP;
 END $repair$;
