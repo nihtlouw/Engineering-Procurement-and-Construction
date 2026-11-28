@@ -208,11 +208,10 @@ export function transform(source: string): string {
 --
 -- Berkas ini membuat SELURUH skema sehingga database kosong menjadi utuh, dan
 -- pada database yang SUDAH berisi data ia hanya menambah yang belum ada:
---   * tabel  -> CREATE TABLE IF NOT EXISTS (tabel lama dilewati, data utuh)
---   * kolom  -> blok PENAMBAL KOLOM (hanya kolom yang hilang)
---   * FK     -> blok terpisah, dilewati bila kolomnya belum ada (dicatat)
--- Kolom milik migrasi bernomor dan tabel yang dibuat migrasi tersebut sengaja
--- dibiarkan untuk proses backfill/CREATE TABLE pemiliknya.
+--   * tabel  -> CREATE TABLE IF NOT EXISTS untuk tabel yang bukan milik migrasi
+--   * kolom  -> tambal kolom dasar yang tidak ditangani migrasi bernomor
+--   * index/FK -> dibuat setelah kolom tersedia; kegagalan dicatat
+-- Tabel dan kolom yang dikelola migrasi bernomor sengaja dibiarkan untuk pemiliknya.
 -- Baseline dijalankan lagi setelah migrasi agar index/FK yang menunggu bisa dipasang.
 -- `_baseline_warnings` hanya berisi objek yang belum berhasil dipasang.
 --
