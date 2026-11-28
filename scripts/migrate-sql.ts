@@ -120,7 +120,7 @@ function main() {
     "-- 1. Catat migrasi yang sudah diterapkan:",
     ...selected.map((file) => `insert into _migrations (name) values ('${file}') on conflict (name) do nothing;`),
     "",
-    "-- 2. Jumlah tabel yang diharapkan: 34 tabel FORCE RLS + 136 policy.",
+    "-- 2. Jumlah tabel yang diharapkan: 33 tabel FORCE RLS + 136 policy.",
     "select",
     "  (select count(*) from pg_class c",
     "     join pg_namespace n on n.oid = c.relnamespace",
