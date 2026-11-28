@@ -44,7 +44,6 @@ CREATE TABLE IF NOT EXISTS "activity_logs" (
 );
 
 
-
 CREATE TABLE IF NOT EXISTS "budget_lines" (
 	"id" text PRIMARY KEY NOT NULL,
 	"company_id" uuid DEFAULT app_current_company_id() NOT NULL,
@@ -64,7 +63,6 @@ CREATE TABLE IF NOT EXISTS "budget_lines" (
 	"wbs_item_id" text,
 	"keywords" text
 );
-
 
 
 CREATE TABLE IF NOT EXISTS "budget_versions" (
@@ -127,7 +125,6 @@ CREATE TABLE IF NOT EXISTS "clients" (
 	"deleted_at" timestamp with time zone,
 	"created_at" timestamp with time zone DEFAULT now() NOT NULL
 );
-
 
 
 CREATE TABLE IF NOT EXISTS "company_settings" (
@@ -208,7 +205,6 @@ CREATE TABLE IF NOT EXISTS "customer_payments" (
 	"created_by_id" text NOT NULL,
 	"created_at" timestamp with time zone DEFAULT now() NOT NULL
 );
-
 
 
 
@@ -323,7 +319,6 @@ CREATE TABLE IF NOT EXISTS "expenses" (
 );
 
 
-
 CREATE TABLE IF NOT EXISTS "file_objects" (
 	"id" text PRIMARY KEY NOT NULL,
 	"company_id" uuid DEFAULT app_current_company_id() NOT NULL,
@@ -352,7 +347,6 @@ CREATE TABLE IF NOT EXISTS "handover_items" (
 	"document_id" text,
 	"is_done" boolean DEFAULT false NOT NULL
 );
-
 
 
 
@@ -386,7 +380,6 @@ CREATE TABLE IF NOT EXISTS "opportunities" (
 
 
 
-
 CREATE TABLE IF NOT EXISTS "progress_updates" (
 	"id" text PRIMARY KEY NOT NULL,
 	"company_id" uuid DEFAULT app_current_company_id() NOT NULL,
@@ -413,7 +406,6 @@ CREATE TABLE IF NOT EXISTS "project_members" (
 	"start_date" date,
 	"end_date" date
 );
-
 
 
 CREATE TABLE IF NOT EXISTS "projects" (
