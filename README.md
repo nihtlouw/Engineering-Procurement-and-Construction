@@ -28,6 +28,9 @@ npm run db:set-passwords -- --only-demo
 
 # Bangun ulang baseline skema (idempoten) dari src/db/schema.ts
 npm run db:baseline   # regenerasi baseline dari schema.ts
+
+# Regenerasi bundel SQL yang dipakai halaman /setup (otomatis saat prebuild)
+npm run db:bundle-sql
 ```
 
 Seed **tidak pernah** dijalankan dari HTTP request dan diblokir di production kecuali `ALLOW_DEMO_SEED=yes`. Tidak ada password bawaan di kode dan tidak ada kredensial demo yang ditampilkan di halaman login.

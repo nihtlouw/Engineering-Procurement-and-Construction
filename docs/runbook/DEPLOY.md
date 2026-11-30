@@ -274,6 +274,48 @@ Berkas siap tempel untuk database ini:
 — hanya memakai kolom yang benar-benar ada, menempelkan admin ke company yang
 sudah ada (bukan membuat tenant baru), dan mengganti hash 6 akun demo.
 
+## Jalur TERCEPAT: setup lewat browser (tanpa terminal, tanpa tempel SQL)
+
+Ini jawaban untuk "saya malas melakukannya secara manual". Seluruh langkah
+migrasi + pembuatan admin dijalankan oleh **satu halaman web** di aplikasi.
+
+**Sekali saja, di Vercel** (Settings → Environment Variables → Add):
+
+| Nama | Nilai |
+|---|---|
+| `ADMIN_SETUP_TOKEN` | 32+ karakter acak. Contoh membuatnya: tempel baris acak panjang dari pengelola sandi. |
+
+Lalu **Deployments → … → Redeploy** (env baru tidak berlaku tanpa redeploy).
+
+**Setelah itu, semuanya dari browser:**
+
+1. Buka `https://<domain-anda>/setup`.
+2. Tempel `ADMIN_SETUP_TOKEN` → **Muat status**.
+   Halaman menampilkan jumlah tabel, apakah skema lama terdeteksi, dan jumlah
+   migrasi tertunda.
+3. **Bila "Skema lama terdeteksi: ya"** → bagian *Bangun ulang skema*: ketik
+   `RESET` → **Bangun ulang**. Ini menghapus data di database itu; buat branch
+   Neon sebagai cadangan lebih dulu.
+   Bila tidak terdeteksi → cukup **Terapkan migrasi**.
+4. Isi email + nama + password → **Buat / perbarui akun admin**.
+5. Buka `/`, masuk, lalu **ganti password**.
+6. **Terakhir dan wajib:** hapus `ADMIN_SETUP_TOKEN` di Vercel → Redeploy.
+   Endpoint setup langsung mati (`503`), jadi tidak ada pintu tersisa.
+
+Kenapa ini aman untuk aksi yang menghapus data:
+
+- **Tanpa token, endpoint tidak berjalan sama sekali** (`503`), bukan "terbuka".
+- Token ≥ 32 karakter; token pendek **ditolak**, bukan diterima.
+- Seluruh langkah dikirim sebagai **satu perintah SQL** → satu transaksi.
+  Terverifikasi: bila ada langkah yang gagal, `DROP SCHEMA` ikut dibatalkan
+  sehingga database **tidak** tertinggal kosong.
+- Tidak ada SQL yang dirakit dari input pengguna; semua nilai lewat parameter
+  terikat.
+
+Batasnya: Vercel membatasi umur fungsi, dan `maxDuration` di route ini diset
+300 detik. Build skema memakan < 10 detik pada Postgres biasa, jadi jauh di
+bawah batas.
+
 ## MIGRASI TANPA TERMINAL — langkah demi langkah (kasus database ini)
 
 Database Anda punya skema lama yang **tidak** pernah dibuat oleh rantai migrasi
@@ -691,6 +733,7 @@ admin tetap bisa memakai **Reset manual**.
 | `S3_ENDPOINT`, `S3_FORCE_PATH_STYLE` | ⛔ | Endpoint kustom Supabase/R2/MinIO; `true` bila provider butuh path-style. |
 | `PG_POOL_MAX` | ⛔ | default 10; turunkan bila memakai pooler dengan batas koneksi ketat. |
 | `SEED_DEMO_PASSWORD` | ⛔ | Jangan diset di production. |
+| `ADMIN_SETUP_TOKEN` | ⏳ sementara | Hanya selama setup: 32+ karakter acak. **Hapus setelah setup selesai** — tanpa env ini endpoint `/api/setup` mati (503). |
 | `ALLOW_DEMO_SEED` | ⛔ | `yes` hanya di environment uji. |
 | `EPC_RLS_TEST` | ⛔ | `1` untuk menjalankan test integrasi RLS. |
 | `EMAIL_DRIVER` | ⛔ | `resend` (production), `console` (dev: isi email dicetak ke log, tidak dikirim), `none` (default). |

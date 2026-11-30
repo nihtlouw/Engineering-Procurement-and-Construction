@@ -17,6 +17,11 @@ const PUBLIC_PATHS = [
   "/api/auth/forgot-password",
   "/api/auth/reset-password",
   "/api/health",
+  /* Setup database & admin untuk operator tanpa terminal. Bukan "route publik
+     bebas": setiap handler mewajibkan token `ADMIN_SETUP_TOKEN` (min. 32 char)
+     dan menolak berjalan bila env itu kosong. Otorisasi token ada di handler
+     karena proxy berjalan di edge tanpa akses DB. */
+  "/api/setup",
 ];
 
 export function proxy(request: NextRequest) {
