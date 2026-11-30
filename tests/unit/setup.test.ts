@@ -2,7 +2,9 @@ import { readFileSync, readdirSync } from "node:fs";
 import path from "node:path";
 import { afterEach, beforeEach, describe, expect, it } from "vitest";
 import { ApiError } from "@/lib/auth";
-import { MIN_TOKEN_LENGTH, assertSetupEnabled, assertToken, tokenMatches } from "@/modules/system/setup";
+import {
+  MIN_TOKEN_LENGTH, assertSetupEnabled, assertToken, parsePostgresUrl, sanitizeDbError, tokenMatches,
+} from "@/modules/system/setup";
 
 /**
  * Halaman `/setup` dapat MENGHAPUS seluruh skema, jadi keamanannya harus diuji
@@ -102,5 +104,38 @@ describe("setup · batas eksekusi SQL", () => {
       const handler = readFileSync(path.join(process.cwd(), "src/app/api/setup", file), "utf8");
       expect(handler, `${file} harus memanggil assertToken`).toContain("assertToken(");
     }
+  });
+});
+
+describe("setup · koneksi database", () => {
+  it("mengenali connection string Neon yang sah", () => {
+    const parsed = parsePostgresUrl("postgresql://user:rahasia@ep-xxx.ap-southeast-1.aws.neon.tech/neondb?sslmode=require");
+    expect(parsed).toEqual({ host: "ep-xxx.ap-southeast-1.aws.neon.tech", database: "neondb", ssl: true });
+    expect(parsePostgresUrl("postgres://u:p@db.internal:5432/epc")?.ssl).toBe(false);
+  });
+
+  it("menolak string yang bukan Postgres atau tanpa nama database", () => {
+    expect(parsePostgresUrl("mysql://u:p@host/db")).toBeNull();
+    expect(parsePostgresUrl("https://neon.tech")).toBeNull();
+    expect(parsePostgresUrl("postgresql://u:p@host/")).toBeNull();
+    expect(parsePostgresUrl("postgresql:///db")).toBeNull();
+    expect(parsePostgresUrl("")).toBeNull();
+    expect(parsePostgresUrl("   ")).toBeNull();
+  });
+
+  it("menyamarkan kredensial yang muncul di pesan error driver", () => {
+    // Pesan driver dapat memuat connection string lengkap; itu tidak boleh
+    // sampai ke browser.
+    const message = sanitizeDbError(
+      new Error("connect failed for postgresql://neondb_owner:rahasia123@ep-x.neon.tech/neondb\n    at ..."),
+    );
+    expect(message).not.toContain("rahasia123");
+    expect(message).toContain("[redacted-url]");
+    expect(message.split("\n")).toHaveLength(1);
+  });
+
+  it("membatasi panjang pesan error agar UI tidak rusak", () => {
+    const message = sanitizeDbError(new Error("x".repeat(5000)));
+    expect(message.length).toBeLessThanOrEqual(240);
   });
 });

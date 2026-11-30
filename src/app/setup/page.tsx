@@ -28,6 +28,8 @@ type Status = {
   adminCount: number;
   adminEmails: string[];
   ready: boolean;
+  dbReachable: boolean;
+  dbError?: string;
 };
 
 const TOKEN_KEY = "epc-setup-token";
@@ -50,6 +52,9 @@ export default function SetupPage() {
   const [company, setCompany] = useState("Ardaya EPC");
   const [slug, setSlug] = useState("ardaya-epc");
   const [confirm, setConfirm] = useState("");
+  const [seed, setSeed] = useState(false);
+  const [dbUrl, setDbUrl] = useState("");
+  const [urlCheck, setUrlCheck] = useState<{ host: string; database: string; tableCount: number; legacySchema: boolean; hasLockColumns: boolean } | null>(null);
 
   const call = useCallback(async <T,>(path: string, init: RequestInit & { withToken?: string } = {}): Promise<T> => {
     const usedToken = init.withToken ?? token;
@@ -106,17 +111,36 @@ export default function SetupPage() {
     } finally { setBusy(""); }
   };
 
+  /* Menguji connection string tanpa menyimpannya: satu salah tempel tidak
+     seharusnya berharga satu siklus redeploy Vercel (~2 menit). */
+  const inspectUrl = async () => {
+    setError(""); setNote(""); setUrlCheck(null);
+    setBusy("inspect");
+    try {
+      const result = await call<{ host: string; database: string; tableCount: number; legacySchema: boolean; hasLockColumns: boolean }>(
+        "/api/setup/inspect-url", { method: "POST", body: JSON.stringify({ url: dbUrl }) },
+      );
+      setUrlCheck(result);
+    } catch (e) {
+      setError(e instanceof Error ? e.message : "Gagal memeriksa connection string.");
+    } finally { setBusy(""); }
+  };
+
   const createAdmin = async () => {
     setError(""); setNote("");
     setBusy("admin");
     try {
-      const result = await call<{ email: string; company: string; status: Status }>("/api/setup/admin", {
+      const result = await call<{ email: string; company: string; seeded: number; status: Status }>("/api/setup/admin", {
         method: "POST",
-        body: JSON.stringify({ email, name, password, companyName: company, companySlug: slug }),
+        body: JSON.stringify({ email, name, password, companyName: company, companySlug: slug, seedDemo: seed }),
       });
       setStatus(result.status);
       setPassword("");
-      setNote(`Akun ${result.email} siap pada company "${result.company}". Silakan masuk.`);
+      setNote(
+        `Akun ${result.email} siap pada company "${result.company}".` +
+        (result.seeded ? ` ${result.seeded} data contoh diisi.` : "") +
+        " Silakan masuk.",
+      );
     } catch (e) {
       setError(e instanceof Error ? e.message : "Gagal membuat akun admin.");
     } finally { setBusy(""); }
@@ -160,11 +184,48 @@ export default function SetupPage() {
         </p>
       ) : null}
 
+      {status && !status.dbReachable ? (
+        <section className="mt-4 rounded-[var(--radius-card)] border border-warn-line bg-warn-bg p-4">
+          <h2 className="flex items-center gap-2 text-[13px] font-semibold text-warn"><AlertTriangle size={14} />Database belum dapat dihubungi</h2>
+          <p className="mt-1 text-[11.5px] leading-relaxed text-warn">
+            {status.dbError ?? "DATABASE_URL belum diisi atau tidak valid."}
+          </p>
+          <p className="mt-2 text-[11.5px] leading-relaxed">
+            Tempel connection string Neon di bawah untuk diperiksa dulu — <b>tanpa</b> disimpan. Setelah lolos,
+            salin nilai yang sama ke Vercel → Settings → Environment Variables → <code>DATABASE_URL</code> (pakai
+            endpoint <b>direct</b>, bukan <code>-pooler</code>), lalu Redeploy.
+          </p>
+          <div className="mt-3 flex flex-wrap items-end gap-2">
+            <div className="min-w-[260px] flex-1">
+              <Field label="Connection string (tidak disimpan)">
+                <Input type="password" value={dbUrl} onChange={(e) => setDbUrl(e.target.value)} placeholder="postgresql://user:pass@ep-xxx.neon.tech/neondb?sslmode=require" autoComplete="off" />
+              </Field>
+            </div>
+            <Button variant="secondary" onClick={() => void inspectUrl()} loading={busy === "inspect"} disabled={!token || !dbUrl}>
+              Periksa
+            </Button>
+          </div>
+          {urlCheck ? (
+            <div className="mt-3 rounded-[var(--radius-control)] border border-line bg-surface px-3 py-2 text-[11.5px]">
+              <p className="font-semibold">Terhubung: {urlCheck.host} / {urlCheck.database}</p>
+              <p className="mt-1 text-muted">
+                {urlCheck.tableCount} tabel · skema lama: {urlCheck.legacySchema ? "ya (perlu bangun ulang)" : "tidak"} ·
+                kolom 0010: {urlCheck.hasLockColumns ? "ada" : "belum"}
+              </p>
+              <p className="mt-1 font-semibold">Langkah berikut: salin string ini ke Vercel → Redeploy → muat ulang halaman ini.</p>
+            </div>
+          ) : null}
+        </section>
+      ) : null}
+
       {status ? (
         <>
           {/* Status */}
           <section className="mt-4 rounded-[var(--radius-card)] border border-line bg-surface p-4">
             <h2 className="flex items-center gap-2 text-[13px] font-semibold"><Database size={14} />Status database</h2>
+            {!status.dbReachable ? (
+              <p className="mt-1 text-[11.5px] text-muted">Angka di bawah tidak bermakna selama database belum terhubung.</p>
+            ) : null}
             <dl className="mt-3 grid grid-cols-2 gap-x-4 gap-y-2 text-[11.5px]">
               <dt className="text-muted">Tabel</dt><dd className="font-semibold">{status.tableCount}</dd>
               <dt className="text-muted">Kolom migrasi 0010</dt><dd className="font-semibold">{status.hasLockColumns ? "ada" : "belum"}</dd>
@@ -236,6 +297,13 @@ export default function SetupPage() {
               <Field label="Perusahaan"><Input value={company} onChange={(e) => setCompany(e.target.value)} /></Field>
               <Field label="Slug perusahaan"><Input value={slug} onChange={(e) => setSlug(e.target.value)} placeholder="ardaya-epc" /></Field>
             </div>
+            <label className="mt-3 flex items-start gap-2 text-[11.5px]">
+              <input type="checkbox" checked={seed} onChange={(e) => setSeed(e.target.checked)} className="mt-0.5" />
+              <span>
+                Isi juga data contoh (1 klien, 1 proyek, kategori biaya, satuan) supaya dashboard tidak kosong.
+                Jangan dicentang bila database ini akan langsung diisi data nyata.
+              </span>
+            </label>
             <Button className="mt-3" onClick={() => void createAdmin()} loading={busy === "admin"} disabled={!password || !name}>
               Buat / perbarui akun admin
             </Button>

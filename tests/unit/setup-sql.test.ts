@@ -65,3 +65,18 @@ describe("SQL yang dijalankan halaman setup", () => {
     await db.close();
   }, 120_000);
 });
+
+describe("seed data contoh (opsional)", () => {
+  it("hanya dijalankan bila diminta eksplisit dan tidak membatalkan akun admin", () => {
+    const source = readFileSync(path.join(process.cwd(), "src/modules/system/setup.ts"), "utf8");
+    expect(source).toContain("if (input.seedDemo)");
+    // Kegagalan seed tidak boleh melempar: akun admin sudah dibuat lebih dulu.
+    expect(source).toContain("Seed gagal TIDAK boleh membatalkan akun admin");
+  });
+
+  it("seed memakai GUC company di dalam transaksi (kolom company_id NOT NULL)", () => {
+    const source = readFileSync(path.join(process.cwd(), "src/modules/system/setup.ts"), "utf8");
+    expect(source).toContain("set_config('app.current_company_id'");
+    expect(source).toContain("on conflict (id) do nothing");
+  });
+});

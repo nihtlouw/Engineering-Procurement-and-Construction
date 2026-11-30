@@ -19,6 +19,7 @@ const schema = z.object({
   password: passwordSchema,
   companyName: z.string().min(2, "Nama perusahaan minimal 2 karakter.").max(120).default("Perusahaan Saya"),
   companySlug: z.string().min(2).max(60).regex(/^[a-z0-9-]+$/, "Slug hanya huruf kecil, angka, dan strip.").default("perusahaan"),
+  seedDemo: z.boolean().default(false),
 });
 
 async function POSTHandler(request: Request) {
