@@ -287,6 +287,21 @@ migrasi + pembuatan admin dijalankan oleh **satu halaman web** di aplikasi.
 
 Lalu **Deployments → … → Redeploy** (env baru tidak berlaku tanpa redeploy).
 
+**Bila `DATABASE_URL` belum ada** (halaman setup hanya bilang "database belum
+dapat dihubungi", karena tanpa URL tidak ada yang bisa diperiksa):
+
+1. Buka `https://<domain-anda>/setup`, tempel token → tempel connection string
+   Neon di bagian **"Database belum dapat dihubungi"** → **Periksa**.
+   Halaman melaporkan: host hidup atau tidak, kredensial diterima atau tidak,
+   jumlah tabel, dan apakah skemanya lama. String itu **tidak disimpan** —
+   aplikasi serverless memang tidak dapat menulis environment variable.
+2. Setelah lolos: salin nilai yang sama ke Vercel → Settings → Environment
+   Variables → `DATABASE_URL` → **Redeploy**. Pakai endpoint **direct**
+   (`ep-xxx.neon.tech`), bukan `-pooler`, karena migrasi butuh satu koneksi.
+3. Muat ulang `/setup`; bagian peringatan hilang dan langkah di bawah berlaku.
+
+Gunanya menghindari satu siklus redeploy (±2 menit) per salah tempel.
+
 **Setelah itu, semuanya dari browser:**
 
 1. Buka `https://<domain-anda>/setup`.
@@ -298,6 +313,9 @@ Lalu **Deployments → … → Redeploy** (env baru tidak berlaku tanpa redeploy
    Neon sebagai cadangan lebih dulu.
    Bila tidak terdeteksi → cukup **Terapkan migrasi**.
 4. Isi email + nama + password → **Buat / perbarui akun admin**.
+   Opsional: centang **isi data contoh** agar dashboard tidak kosong (1 klien,
+   1 proyek, kategori biaya, satuan). Jangan dicentang untuk database yang akan
+   langsung diisi data nyata.
 5. Buka `/`, masuk, lalu **ganti password**.
 6. **Terakhir dan wajib:** hapus `ADMIN_SETUP_TOKEN` di Vercel → Redeploy.
    Endpoint setup langsung mati (`503`), jadi tidak ada pintu tersisa.
