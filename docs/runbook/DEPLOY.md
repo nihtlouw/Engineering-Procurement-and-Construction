@@ -1,10 +1,22 @@
 # Runbook deploy — S1 / S2a / S2b / S3 / hardening-1 / master data
 
+## Jalur migrasi database lama (tanpa reset)
+
+Runner `npm run db:migrate` memakai urutan berikut:
+
+1. `0000_baseline_schema.sql` menyiapkan tabel/kolom dasar, tetapi tidak membuat tabel yang menjadi tanggung jawab migrasi bernomor dan tidak mendahului kolom yang perlu di-backfill.
+2. Migrasi `0000_tenant_foundation.sql` sampai `0011_password_reset_tokens.sql` berjalan sesuai urutan nama file; setiap file dicatat di `_migrations`.
+3. Baseline dijalankan kembali untuk memasang index dan foreign key setelah seluruh kolom/tabel pemilik migrasi tersedia. Kegagalan objek dicatat di `_baseline_warnings`; warning harus diperiksa dan diselesaikan sebelum deploy.
+
+Jalur ini bersifat inkremental dan tidak menjalankan `reset-schema.sql`, `DROP TABLE`, atau menghapus data bisnis. Untuk Neon SQL Editor, gunakan `npm run db:migrate:sql` **tanpa** `--fresh`; hasilnya memuat baseline, migrasi bernomor, lalu finalisasi baseline.
+
+> **Jangan gunakan `npm run db:migrate:sql -- --fresh` pada database yang berisi data nyata atau campuran.** Mode tersebut menjalankan `scripts/sql/reset-schema.sql` dan menghapus semua objek serta data pada skema `public`. Gunakan hanya pada database uji kosong yang memang boleh di-reset.
+
 ## Urutan (jangan dibalik)
 
 1. **Backup** database produksi (snapshot + uji restore). Migrasi S1 menambah kolom `NOT NULL` + backfill; tidak ada down script.
 2. Set environment di Vercel: `DATABASE_URL`, `FILE_SIGNING_SECRET` (≥ 32 char acak), dan untuk S3 `FILE_STORAGE_DRIVER=s3` + kredensial bucket privat. Pastikan `SEED_DEMO_PASSWORD` **tidak** diset di production.
-3. Jalankan migrasi dari mesin yang punya akses DB (bukan dari Vercel runtime). Runner otomatis menerapkan `0000 → 0007`:
+3. Jalankan migrasi dari mesin yang punya akses DB (bukan dari Vercel runtime). Runner otomatis menerapkan baseline → `0000 → 0011` → finalisasi baseline:
    ```bash
    npm ci
    cp .env.example .env.local   # isi DATABASE_URL produksi
@@ -174,7 +186,7 @@ Urutan: backup → `npm run db:migrate -- --check` → `npm run db:migrate` → 
 
 | # | Kriteria S4 | Cara |
 |---|---|---|
-| 1 | Rangkaian 0000–0008 tereksekusi (33 tabel FORCE RLS, 132 policy, 11 template sistem) | `npm test -- tests/unit/migrations.test.ts` (43 test) |
+| 1 | Rangkaian 0000–0008 tereksekusi (32 tabel FORCE RLS, 132 policy, 11 template sistem) | `npm test -- tests/unit/migrations.test.ts` (43 test) |
 | 2 | Template bisa diubah admin tanpa deploy | UAT: **Dokumen → Template → Duplikat & ubah** → ubah judul blok → generate dokumen baru memakai versi baru |
 | 3 | Dokumen lama tidak berubah saat template diubah | UAT: dokumen FINAL sebelum perubahan tetap sama; `template_snapshot` menyimpan salinan |
 | 4 | Upload `.docx` dengan `{projectCode}` terisi | UAT: unggah .docx → variabel terbaca → generate → finalisasi → unduh DOCX berisi nilai proyek |
@@ -204,7 +216,7 @@ Urutan: backup → `npm run db:migrate -- --check` → `npm run db:migrate` → 
 
 | # | Kriteria S5 | Cara |
 |---|---|---|
-| 1 | Rangkaian 0000–0009 tereksekusi (34 tabel FORCE RLS, 136 policy) | `npx vitest run tests/unit/migrations.test.ts` (49 test) |
+| 1 | Rangkaian 0000–0009 tereksekusi (33 tabel FORCE RLS, 136 policy) | `npx vitest run tests/unit/migrations.test.ts` (49 test) |
 | 2 | `db:verify` melaporkan 3 pemeriksaan 0009 lulus | `npm run db:verify` → “0009 kolom WBS”, “0009 kalender WBS terisolasi”, “0009 backfill WBS” PASS |
 | 3 | Semua item jadwal lama punya kode & level | `select count(*) from schedule_items where code is null or level is null` → 0 |
 | 4 | Σ bobot ≠ 100% ditolak | UAT: ubah satu bobot → Simpan → 422 `WBS_WEIGHT_TOTAL`; centang draft (`allowIncomplete`) → tersimpan tapi pita Σ berwarna merah |

@@ -15,6 +15,16 @@ jobs:
           node-version: 22
           cache: npm
       - run: npm ci
+      - name: Generate canonical baseline
+        run: npm run db:baseline
+      - name: Upload generated baseline for review
+        uses: actions/upload-artifact@v4
+        with:
+          name: epc-baseline-canonical
+          path: drizzle/0000_baseline_schema.sql
+          if-no-files-found: error
+      - name: Baseline output has no uncommitted diff
+        run: git diff --exit-code -- drizzle/0000_baseline_schema.sql
       - name: TypeScript
         run: npm run typecheck
       - name: ESLint

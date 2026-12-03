@@ -33,10 +33,25 @@ describe("skrip migrasi gabungan", () => {
 
   it("baseline membangun seluruh skema dari schema.ts, idempoten", () => {
     const baseline = readFileSync(path.join(DRIZZLE, "0000_baseline_schema.sql"), "utf8");
-    // 43 tabel di schema.ts + `_baseline_warnings` (tabel catatan penyesuaian).
+    // Baseline hanya membuat tabel yang TIDAK dimiliki migrasi bernomor.
+    // Saat ini 28 tabel dibuat baseline; 15 tabel sisanya dibuat oleh 0000–0011.
     const quoted = baseline.match(/CREATE TABLE IF NOT EXISTS "[a-z0-9_]+"/g) ?? [];
-    // 43 tabel schema.ts (berkutip) + `_baseline_warnings` ditulis tanpa kutip.
-    expect(quoted).toHaveLength(43);
+    const baselineTables = new Set(
+      [...baseline.matchAll(/CREATE TABLE IF NOT EXISTS "([a-z0-9_]+)"/g)].map((match) => match[1]!),
+    );
+    const migrationOwnedTables = new Set<string>();
+    for (const file of files.filter((name) => name !== "0000_baseline_schema.sql")) {
+      const sql = readFileSync(path.join(DRIZZLE, file), "utf8");
+      for (const match of sql.matchAll(/CREATE\s+TABLE\s+(?:IF\s+NOT\s+EXISTS\s+)?(?:"([^"]+)"|([a-z_][a-z0-9_]*))/gi)) {
+        migrationOwnedTables.add(match[1] ?? match[2]!);
+      }
+    }
+    expect(quoted).toHaveLength(28);
+    expect(migrationOwnedTables).toHaveLength(15);
+    expect(baselineTables.size + migrationOwnedTables.size).toBe(43);
+    for (const table of migrationOwnedTables) {
+      expect(baselineTables.has(table), `baseline tidak boleh mendahului pemilik migrasi: ${table}`).toBe(false);
+    }
     expect(baseline).toContain("create table if not exists _baseline_warnings");
     expect(baseline).toContain("CREATE OR REPLACE FUNCTION app_current_company_id()");
     // FK ditambahkan di blok guard, bukan inline (aman untuk tabel yang sudah ada).

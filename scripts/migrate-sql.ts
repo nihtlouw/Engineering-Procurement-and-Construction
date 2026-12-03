@@ -15,9 +15,9 @@
  *   idempoten (`IF NOT EXISTS`, `DO $$`, `CREATE OR REPLACE`). Bila satu
  *   pernyataan gagal, periksa pesannya lalu jalankan ulang — yang sudah
  *   diterapkan akan dilewati karena idempoten.
- * - Skrip sengaja TIDAK membungkus semuanya dalam satu transaksi: beberapa
- *   migrasi memakai DDL panjang dan komentar; menjalankan per berkas lebih mudah
- *   didiagnosis bila ada yang gagal.
+ * - Baseline dijalankan sebelum dan sesudah migrasi: pertama untuk tabel/kolom
+ *   dasar, kedua untuk finalisasi index/FK setelah backfill. Kolom yang dikelola
+ *   migrasi bernomor tidak didahului baseline.
  *
  * MODE `--fresh` (untuk database yang skemanya TIDAK cocok dengan migrasi):
  *   npm run db:migrate:sql -- --fresh > migrate.sql
@@ -100,6 +100,19 @@ function main() {
     );
   }
 
+  // Jalankan baseline sekali lagi setelah 0000-0011. Kolom yang menjadi
+  // tanggung jawab migrasi sudah di-backfill; sekarang index dan FK yang
+  // menunggu bisa dipasang. Tidak menghapus atau mengganti data.
+  if (selected.includes(baseline)) {
+    out.push(
+      "-- ---------------------------------------------------------------------------",
+      "-- FINALISASI BASELINE SETELAH MIGRASI",
+      "-- ---------------------------------------------------------------------------",
+      readFileSync(path.join(DIR, baseline), "utf8").trimEnd(),
+      "",
+    );
+  }
+
   out.push(
     "-- ---------------------------------------------------------------------------",
     "-- VERIFIKASI (jalankan terpisah setelah skrip di atas sukses)",
@@ -107,7 +120,7 @@ function main() {
     "-- 1. Catat migrasi yang sudah diterapkan:",
     ...selected.map((file) => `insert into _migrations (name) values ('${file}') on conflict (name) do nothing;`),
     "",
-    "-- 2. Jumlah tabel yang diharapkan: 34 tabel FORCE RLS + 136 policy.",
+    "-- 2. Jumlah tabel yang diharapkan: 33 tabel FORCE RLS + 136 policy.",
     "select",
     "  (select count(*) from pg_class c",
     "     join pg_namespace n on n.oid = c.relnamespace",

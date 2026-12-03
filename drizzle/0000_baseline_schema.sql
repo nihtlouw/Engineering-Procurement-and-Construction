@@ -9,11 +9,12 @@
 --
 -- Berkas ini membuat SELURUH skema sehingga database kosong menjadi utuh, dan
 -- pada database yang SUDAH berisi data ia hanya menambah yang belum ada:
---   * tabel  -> CREATE TABLE IF NOT EXISTS (tabel lama dilewati, data utuh)
---   * kolom  -> blok PENAMBAL KOLOM (hanya kolom yang hilang)
---   * FK     -> blok terpisah, dilewati bila kolomnya belum ada (dicatat)
--- Semua penyesuaian dicatat di tabel `_baseline_warnings`; periksa setelah
--- menjalankan berkas ini.
+--   * tabel  -> CREATE TABLE IF NOT EXISTS untuk tabel yang bukan milik migrasi
+--   * kolom  -> tambal kolom dasar yang tidak ditangani migrasi bernomor
+--   * index/FK -> dibuat setelah kolom tersedia; kegagalan dicatat
+-- Tabel dan kolom yang dikelola migrasi bernomor sengaja dibiarkan untuk pemiliknya.
+-- Baseline dijalankan lagi setelah migrasi agar index/FK yang menunggu bisa dipasang.
+-- _baseline_warnings hanya berisi objek yang belum berhasil dipasang.
 --
 -- Yang TIDAK dilakukan: seed data, dan RLS/policy (itu tugas 0001).
 -- ==========================================================================
@@ -42,15 +43,6 @@ CREATE TABLE IF NOT EXISTS "activity_logs" (
 	"created_at" timestamp with time zone DEFAULT now() NOT NULL
 );
 
-CREATE TABLE IF NOT EXISTS "auth_events" (
-	"id" uuid PRIMARY KEY DEFAULT gen_random_uuid() NOT NULL,
-	"company_id" uuid,
-	"user_id" text,
-	"email" text NOT NULL,
-	"action" text NOT NULL,
-	"ip_address" text,
-	"created_at" timestamp with time zone DEFAULT now() NOT NULL
-);
 
 CREATE TABLE IF NOT EXISTS "budget_lines" (
 	"id" text PRIMARY KEY NOT NULL,
@@ -72,15 +64,6 @@ CREATE TABLE IF NOT EXISTS "budget_lines" (
 	"keywords" text
 );
 
-CREATE TABLE IF NOT EXISTS "budget_phasing" (
-	"id" text PRIMARY KEY NOT NULL,
-	"company_id" uuid DEFAULT app_current_company_id() NOT NULL,
-	"budget_line_id" text NOT NULL,
-	"wbs_item_id" text,
-	"period_start" date NOT NULL,
-	"planned_value" numeric(18, 2) DEFAULT '0' NOT NULL,
-	"created_at" timestamp with time zone DEFAULT now() NOT NULL
-);
 
 CREATE TABLE IF NOT EXISTS "budget_versions" (
 	"id" text PRIMARY KEY NOT NULL,
@@ -143,21 +126,6 @@ CREATE TABLE IF NOT EXISTS "clients" (
 	"created_at" timestamp with time zone DEFAULT now() NOT NULL
 );
 
-CREATE TABLE IF NOT EXISTS "companies" (
-	"id" uuid PRIMARY KEY DEFAULT gen_random_uuid() NOT NULL,
-	"slug" text NOT NULL,
-	"name" text NOT NULL,
-	"legal_name" text NOT NULL,
-	"npwp" text,
-	"address" text,
-	"phone" text,
-	"email" text,
-	"is_active" boolean DEFAULT true NOT NULL,
-	"created_at" timestamp with time zone DEFAULT now() NOT NULL,
-	"updated_at" timestamp with time zone DEFAULT now() NOT NULL,
-	"deleted_at" timestamp with time zone,
-	CONSTRAINT "companies_slug_unique" UNIQUE("slug")
-);
 
 CREATE TABLE IF NOT EXISTS "company_settings" (
 	"id" text PRIMARY KEY NOT NULL,
@@ -238,64 +206,9 @@ CREATE TABLE IF NOT EXISTS "customer_payments" (
 	"created_at" timestamp with time zone DEFAULT now() NOT NULL
 );
 
-CREATE TABLE IF NOT EXISTS "document_photo_links" (
-	"id" text PRIMARY KEY NOT NULL,
-	"company_id" uuid DEFAULT app_current_company_id() NOT NULL,
-	"document_id" text NOT NULL,
-	"field_photo_id" text NOT NULL,
-	"sort_order" integer DEFAULT 0 NOT NULL,
-	"selected_by_id" text NOT NULL,
-	"created_at" timestamp with time zone DEFAULT now() NOT NULL
-);
 
-CREATE TABLE IF NOT EXISTS "document_template_variables" (
-	"id" text PRIMARY KEY NOT NULL,
-	"company_id" uuid DEFAULT app_current_company_id() NOT NULL,
-	"template_id" text NOT NULL,
-	"tag" text NOT NULL,
-	"label" text NOT NULL,
-	"var_type" text DEFAULT 'TEXT' NOT NULL,
-	"source" text NOT NULL,
-	"sample_value" text,
-	"is_required" boolean DEFAULT true NOT NULL,
-	"sort_order" integer DEFAULT 0 NOT NULL,
-	"created_at" timestamp with time zone DEFAULT now() NOT NULL
-);
 
-CREATE TABLE IF NOT EXISTS "document_template_versions" (
-	"id" text PRIMARY KEY NOT NULL,
-	"company_id" uuid DEFAULT app_current_company_id() NOT NULL,
-	"template_id" text NOT NULL,
-	"version" integer NOT NULL,
-	"name" text NOT NULL,
-	"blocks" jsonb,
-	"docx_file_id" text,
-	"variables" jsonb,
-	"note" text,
-	"created_by_id" text,
-	"created_at" timestamp with time zone DEFAULT now() NOT NULL
-);
 
-CREATE TABLE IF NOT EXISTS "document_templates" (
-	"id" text PRIMARY KEY NOT NULL,
-	"company_id" uuid,
-	"code" text NOT NULL,
-	"name" text NOT NULL,
-	"description" text,
-	"category" text DEFAULT 'OTHER' NOT NULL,
-	"base_code" text,
-	"version" integer DEFAULT 1 NOT NULL,
-	"kind" text DEFAULT 'BLOCKS' NOT NULL,
-	"blocks" jsonb,
-	"docx_file_id" text,
-	"signature_parties" jsonb,
-	"is_active" boolean DEFAULT true NOT NULL,
-	"is_system" boolean DEFAULT false NOT NULL,
-	"created_by_id" text,
-	"updated_by_id" text,
-	"created_at" timestamp with time zone DEFAULT now() NOT NULL,
-	"updated_at" timestamp with time zone DEFAULT now() NOT NULL
-);
 
 CREATE TABLE IF NOT EXISTS "documents" (
 	"id" text PRIMARY KEY NOT NULL,
@@ -405,20 +318,6 @@ CREATE TABLE IF NOT EXISTS "expenses" (
 	CONSTRAINT "expenses_client_uuid_unique" UNIQUE("client_uuid")
 );
 
-CREATE TABLE IF NOT EXISTS "field_photos" (
-	"id" text PRIMARY KEY NOT NULL,
-	"company_id" uuid DEFAULT app_current_company_id() NOT NULL,
-	"project_id" text NOT NULL,
-	"file_id" text NOT NULL,
-	"category" text NOT NULL,
-	"captured_at" date NOT NULL,
-	"description" text,
-	"location_label" text,
-	"is_selected_for_report" boolean DEFAULT false NOT NULL,
-	"sort_order" integer DEFAULT 0 NOT NULL,
-	"uploaded_by_id" text NOT NULL,
-	"created_at" timestamp with time zone DEFAULT now() NOT NULL
-);
 
 CREATE TABLE IF NOT EXISTS "file_objects" (
 	"id" text PRIMARY KEY NOT NULL,
@@ -449,31 +348,7 @@ CREATE TABLE IF NOT EXISTS "handover_items" (
 	"is_done" boolean DEFAULT false NOT NULL
 );
 
-CREATE TABLE IF NOT EXISTS "invitations" (
-	"id" uuid PRIMARY KEY DEFAULT gen_random_uuid() NOT NULL,
-	"company_id" uuid NOT NULL,
-	"email" text NOT NULL,
-	"company_role" text NOT NULL,
-	"token_hash" text NOT NULL,
-	"invited_by" text NOT NULL,
-	"expires_at" timestamp with time zone NOT NULL,
-	"accepted_at" timestamp with time zone,
-	"revoked_at" timestamp with time zone,
-	"created_at" timestamp with time zone DEFAULT now() NOT NULL,
-	CONSTRAINT "invitations_token_hash_unique" UNIQUE("token_hash")
-);
 
-CREATE TABLE IF NOT EXISTS "memberships" (
-	"id" uuid PRIMARY KEY DEFAULT gen_random_uuid() NOT NULL,
-	"company_id" uuid NOT NULL,
-	"user_id" text NOT NULL,
-	"company_role" text NOT NULL,
-	"status" text DEFAULT 'ACTIVE' NOT NULL,
-	"invited_by" text,
-	"joined_at" timestamp with time zone DEFAULT now() NOT NULL,
-	"created_at" timestamp with time zone DEFAULT now() NOT NULL,
-	"updated_at" timestamp with time zone DEFAULT now() NOT NULL
-);
 
 CREATE TABLE IF NOT EXISTS "notifications" (
 	"id" text PRIMARY KEY NOT NULL,
@@ -503,31 +378,7 @@ CREATE TABLE IF NOT EXISTS "opportunities" (
 	"created_at" timestamp with time zone DEFAULT now() NOT NULL
 );
 
-CREATE TABLE IF NOT EXISTS "password_reset_tokens" (
-	"id" uuid PRIMARY KEY DEFAULT gen_random_uuid() NOT NULL,
-	"user_id" text NOT NULL,
-	"token_hash" text NOT NULL,
-	"requested_ip" text,
-	"expires_at" timestamp with time zone NOT NULL,
-	"used_at" timestamp with time zone,
-	"revoked_at" timestamp with time zone,
-	"created_at" timestamp with time zone DEFAULT now() NOT NULL,
-	CONSTRAINT "password_reset_tokens_token_hash_unique" UNIQUE("token_hash")
-);
 
-CREATE TABLE IF NOT EXISTS "po_items" (
-	"id" text PRIMARY KEY NOT NULL,
-	"company_id" uuid DEFAULT app_current_company_id() NOT NULL,
-	"purchase_record_id" text NOT NULL,
-	"budget_line_id" text,
-	"description" text NOT NULL,
-	"quantity" numeric(18, 4) DEFAULT '0' NOT NULL,
-	"unit_code" text DEFAULT 'Ls' NOT NULL,
-	"unit_amount" numeric(18, 2) DEFAULT '0' NOT NULL,
-	"dpp_amount" numeric(18, 2) DEFAULT '0' NOT NULL,
-	"received_qty" numeric(18, 4) DEFAULT '0' NOT NULL,
-	"sort_order" integer DEFAULT 0 NOT NULL
-);
 
 CREATE TABLE IF NOT EXISTS "progress_updates" (
 	"id" text PRIMARY KEY NOT NULL,
@@ -556,23 +407,6 @@ CREATE TABLE IF NOT EXISTS "project_members" (
 	"end_date" date
 );
 
-CREATE TABLE IF NOT EXISTS "project_wbs_calendars" (
-	"id" text PRIMARY KEY NOT NULL,
-	"company_id" uuid DEFAULT app_current_company_id() NOT NULL,
-	"project_id" text NOT NULL,
-	"version" integer DEFAULT 1 NOT NULL,
-	"status" text DEFAULT 'DRAFT' NOT NULL,
-	"start_date" date,
-	"total_weight" numeric(7, 2) DEFAULT '0' NOT NULL,
-	"item_count" integer DEFAULT 0 NOT NULL,
-	"weighted_progress" numeric(7, 2) DEFAULT '0' NOT NULL,
-	"note" text,
-	"locked_at" timestamp with time zone,
-	"locked_by_id" text,
-	"created_by_id" text,
-	"created_at" timestamp with time zone DEFAULT now() NOT NULL,
-	"updated_at" timestamp with time zone DEFAULT now() NOT NULL
-);
 
 CREATE TABLE IF NOT EXISTS "projects" (
 	"id" text PRIMARY KEY NOT NULL,
@@ -699,83 +533,6 @@ CREATE TABLE IF NOT EXISTS "users" (
 	CONSTRAINT "users_email_unique" UNIQUE("email")
 );
 
-CREATE TABLE IF NOT EXISTS "variation_order_lines" (
-	"id" text PRIMARY KEY NOT NULL,
-	"company_id" uuid DEFAULT app_current_company_id() NOT NULL,
-	"variation_order_id" text NOT NULL,
-	"action" text NOT NULL,
-	"budget_type" text DEFAULT 'INTERNAL' NOT NULL,
-	"budget_line_id" text,
-	"description" text NOT NULL,
-	"quantity" numeric(18, 4) DEFAULT '0' NOT NULL,
-	"unit_code" text DEFAULT 'Ls' NOT NULL,
-	"unit_amount" numeric(18, 2) DEFAULT '0' NOT NULL,
-	"price_amount" numeric(18, 2) DEFAULT '0' NOT NULL,
-	"cost_amount" numeric(18, 2) DEFAULT '0' NOT NULL,
-	"sort_order" integer DEFAULT 0 NOT NULL
-);
-
-CREATE TABLE IF NOT EXISTS "variation_orders" (
-	"id" text PRIMARY KEY NOT NULL,
-	"company_id" uuid DEFAULT app_current_company_id() NOT NULL,
-	"project_id" text NOT NULL,
-	"code" text NOT NULL,
-	"variation_type" text NOT NULL,
-	"title" text NOT NULL,
-	"reason" text NOT NULL,
-	"scope_description" text NOT NULL,
-	"price_impact" numeric(18, 2) DEFAULT '0' NOT NULL,
-	"cost_impact" numeric(18, 2) DEFAULT '0' NOT NULL,
-	"time_impact_days" integer DEFAULT 0 NOT NULL,
-	"status" text DEFAULT 'DRAFT' NOT NULL,
-	"client_reference" text,
-	"client_approved_at" timestamp with time zone,
-	"client_approved_by" text,
-	"evidence_file_id" text,
-	"contract_value_before" numeric(18, 2) DEFAULT '0' NOT NULL,
-	"contract_value_after" numeric(18, 2) DEFAULT '0' NOT NULL,
-	"cancel_reason" text,
-	"implemented_at" timestamp with time zone,
-	"created_by_id" text NOT NULL,
-	"created_at" timestamp with time zone DEFAULT now() NOT NULL,
-	"updated_at" timestamp with time zone DEFAULT now() NOT NULL,
-	CONSTRAINT "variation_orders_code_unique" UNIQUE("code")
-);
-
-CREATE INDEX IF NOT EXISTS "auth_events_email_time_idx" ON "auth_events" USING btree ("email","created_at");
-CREATE UNIQUE INDEX IF NOT EXISTS "budget_phasing_unique" ON "budget_phasing" USING btree ("budget_line_id","period_start");
-CREATE UNIQUE INDEX IF NOT EXISTS "budget_version_unique" ON "budget_versions" USING btree ("project_id","type","version_no");
-CREATE UNIQUE INDEX IF NOT EXISTS "clients_company_code_idx" ON "clients" USING btree ("company_id","code");
-CREATE UNIQUE INDEX IF NOT EXISTS "contract_terms_project_sort_idx" ON "contract_terms" USING btree ("company_id","project_id","sort_order");
-CREATE INDEX IF NOT EXISTS "contract_terms_project_idx" ON "contract_terms" USING btree ("company_id","project_id","type");
-CREATE UNIQUE INDEX IF NOT EXISTS "cost_categories_company_code_idx" ON "cost_categories" USING btree ("company_id","code");
-CREATE UNIQUE INDEX IF NOT EXISTS "document_photo_links_unique" ON "document_photo_links" USING btree ("document_id","field_photo_id");
-CREATE INDEX IF NOT EXISTS "document_photo_links_document_idx" ON "document_photo_links" USING btree ("company_id","document_id","sort_order");
-CREATE UNIQUE INDEX IF NOT EXISTS "document_templates_company_code_idx" ON "document_templates" USING btree ("company_id","code") WHERE company_id IS NOT NULL;
-CREATE UNIQUE INDEX IF NOT EXISTS "document_templates_system_code_idx" ON "document_templates" USING btree ("code") WHERE company_id IS NULL;
-CREATE INDEX IF NOT EXISTS "document_templates_company_active_idx" ON "document_templates" USING btree ("company_id","is_active","code");
-CREATE INDEX IF NOT EXISTS "documents_template_idx" ON "documents" USING btree ("company_id","template_id");
-CREATE INDEX IF NOT EXISTS "documents_project_status_idx" ON "documents" USING btree ("company_id","project_id","status");
-CREATE INDEX IF NOT EXISTS "field_photos_project_date_idx" ON "field_photos" USING btree ("company_id","project_id","captured_at","category");
-CREATE INDEX IF NOT EXISTS "field_photos_selected_idx" ON "field_photos" USING btree ("company_id","project_id","is_selected_for_report");
-CREATE UNIQUE INDEX IF NOT EXISTS "field_photos_file_unique" ON "field_photos" USING btree ("company_id","file_id");
-CREATE INDEX IF NOT EXISTS "invitations_company_email_idx" ON "invitations" USING btree ("company_id","email");
-CREATE UNIQUE INDEX IF NOT EXISTS "membership_company_user_unique" ON "memberships" USING btree ("company_id","user_id");
-CREATE INDEX IF NOT EXISTS "memberships_user_idx" ON "memberships" USING btree ("user_id","status");
-CREATE UNIQUE INDEX IF NOT EXISTS "opportunities_company_code_idx" ON "opportunities" USING btree ("company_id","code");
-CREATE INDEX IF NOT EXISTS "password_reset_tokens_user_idx" ON "password_reset_tokens" USING btree ("user_id","created_at");
-CREATE INDEX IF NOT EXISTS "password_reset_tokens_expires_idx" ON "password_reset_tokens" USING btree ("expires_at");
-CREATE INDEX IF NOT EXISTS "po_items_po_idx" ON "po_items" USING btree ("purchase_record_id","sort_order");
-CREATE UNIQUE INDEX IF NOT EXISTS "project_member_unique" ON "project_members" USING btree ("project_id","user_id","project_role");
-CREATE UNIQUE INDEX IF NOT EXISTS "project_wbs_calendars_version_idx" ON "project_wbs_calendars" USING btree ("company_id","project_id","version");
-CREATE UNIQUE INDEX IF NOT EXISTS "projects_company_code_idx" ON "projects" USING btree ("company_id","code");
-CREATE UNIQUE INDEX IF NOT EXISTS "schedule_items_project_code_idx" ON "schedule_items" USING btree ("company_id","project_id","code") WHERE code IS NOT NULL;
-CREATE INDEX IF NOT EXISTS "schedule_items_project_level_idx" ON "schedule_items" USING btree ("company_id","project_id","level","sort_order");
-CREATE INDEX IF NOT EXISTS "schedule_items_parent_idx" ON "schedule_items" USING btree ("company_id","parent_id");
-CREATE UNIQUE INDEX IF NOT EXISTS "units_company_code_idx" ON "units" USING btree ("company_id","code");
-CREATE INDEX IF NOT EXISTS "variation_lines_order_idx" ON "variation_order_lines" USING btree ("variation_order_id","sort_order");
-CREATE INDEX IF NOT EXISTS "variation_orders_project_idx" ON "variation_orders" USING btree ("company_id","project_id","status");
-
 -- Catatan penyesuaian baseline (FK dilewati, kolom ditambal).
 create table if not exists _baseline_warnings (
   kind      text not null,
@@ -786,11 +543,10 @@ create table if not exists _baseline_warnings (
 );
 
 -- --------------------------------------------------------------------------
--- PENAMBAL KOLOM: tabel yang SUDAH ada tidak dibuat ulang oleh CREATE TABLE
--- IF NOT EXISTS, sehingga kolom yang belum pernah ada (mis. `projects.stage`)
--- tetap hilang dan migrasi berikutnya gagal "column ... does not exist".
--- Blok ini menambahkan kolom yang hilang TANPA menyentuh baris lama; setiap
--- penambalan dicatat di `_baseline_warnings`.
+-- PENAMBAL KOLOM: hanya kolom dasar yang bukan milik migrasi bernomor.
+-- Kolom migration-owned tidak disentuh agar migrasi dapat melakukan backfill,
+-- mengisi default, lalu menetapkan constraint dengan urutan yang benar.
+-- Kegagalan menambal kolom dicatat di _baseline_warnings.
 -- --------------------------------------------------------------------------
 DO $repair$
 DECLARE
@@ -799,9 +555,6 @@ BEGIN
   FOR spec IN
     SELECT * FROM (VALUES
       ('activity_logs', 'id', 'text'),
-      ('activity_logs', 'company_id', 'uuid DEFAULT app_current_company_id()'),
-      ('activity_logs', 'request_id', 'text'),
-      ('activity_logs', 'ip_address', 'text'),
       ('activity_logs', 'actor_id', 'text'),
       ('activity_logs', 'object_type', 'text'),
       ('activity_logs', 'object_id', 'text'),
@@ -811,14 +564,12 @@ BEGIN
       ('activity_logs', 'reason', 'text'),
       ('activity_logs', 'created_at', 'timestamp with time zone DEFAULT now()'),
       ('auth_events', 'id', 'uuid DEFAULT gen_random_uuid()'),
-      ('auth_events', 'company_id', 'uuid'),
       ('auth_events', 'user_id', 'text'),
       ('auth_events', 'email', 'text'),
       ('auth_events', 'action', 'text'),
       ('auth_events', 'ip_address', 'text'),
       ('auth_events', 'created_at', 'timestamp with time zone DEFAULT now()'),
       ('budget_lines', 'id', 'text'),
-      ('budget_lines', 'company_id', 'uuid DEFAULT app_current_company_id()'),
       ('budget_lines', 'budget_version_id', 'text'),
       ('budget_lines', 'cost_category_id', 'text'),
       ('budget_lines', 'code', 'text'),
@@ -829,20 +580,13 @@ BEGIN
       ('budget_lines', 'total', 'numeric(18, 2) DEFAULT ''0'''),
       ('budget_lines', 'contingency_pct', 'numeric(5, 2)'),
       ('budget_lines', 'sort_order', 'integer DEFAULT 0'),
-      ('budget_lines', 'line_status', 'text DEFAULT ''ACTIVE'''),
-      ('budget_lines', 'variation_action', 'text'),
-      ('budget_lines', 'source_variation_id', 'text'),
-      ('budget_lines', 'wbs_item_id', 'text'),
-      ('budget_lines', 'keywords', 'text'),
       ('budget_phasing', 'id', 'text'),
-      ('budget_phasing', 'company_id', 'uuid DEFAULT app_current_company_id()'),
       ('budget_phasing', 'budget_line_id', 'text'),
       ('budget_phasing', 'wbs_item_id', 'text'),
       ('budget_phasing', 'period_start', 'date'),
       ('budget_phasing', 'planned_value', 'numeric(18, 2) DEFAULT ''0'''),
       ('budget_phasing', 'created_at', 'timestamp with time zone DEFAULT now()'),
       ('budget_versions', 'id', 'text'),
-      ('budget_versions', 'company_id', 'uuid DEFAULT app_current_company_id()'),
       ('budget_versions', 'project_id', 'text'),
       ('budget_versions', 'type', 'text'),
       ('budget_versions', 'version_no', 'integer'),
@@ -854,13 +598,7 @@ BEGIN
       ('budget_versions', 'approved_at', 'timestamp with time zone'),
       ('budget_versions', 'created_by_id', 'text'),
       ('budget_versions', 'created_at', 'timestamp with time zone DEFAULT now()'),
-      ('budget_versions', 'revision_note', 'text'),
-      ('budget_versions', 'locked_at', 'timestamp with time zone'),
-      ('budget_versions', 'superseded_by', 'text'),
-      ('budget_versions', 'source_variation_id', 'text'),
-      ('budget_versions', 'created_from_version_id', 'text'),
       ('change_orders', 'id', 'text'),
-      ('change_orders', 'company_id', 'uuid DEFAULT app_current_company_id()'),
       ('change_orders', 'project_id', 'text'),
       ('change_orders', 'code', 'text'),
       ('change_orders', 'title', 'text'),
@@ -870,18 +608,9 @@ BEGIN
       ('change_orders', 'cost_impact', 'numeric(18, 2) DEFAULT ''0'''),
       ('change_orders', 'time_impact_days', 'integer DEFAULT 0'),
       ('change_orders', 'status', 'text DEFAULT ''DRAFT'''),
-      ('change_orders', 'variation_type', 'text DEFAULT ''ADD'''),
-      ('change_orders', 'client_reference', 'text'),
-      ('change_orders', 'client_approved_at', 'timestamp with time zone'),
-      ('change_orders', 'client_approved_by', 'text'),
-      ('change_orders', 'evidence_file_id', 'text'),
-      ('change_orders', 'cancel_reason', 'text'),
-      ('change_orders', 'cancelled_at', 'timestamp with time zone'),
-      ('change_orders', 'superseded_by_variation_id', 'text'),
       ('change_orders', 'created_by_id', 'text'),
       ('change_orders', 'created_at', 'timestamp with time zone DEFAULT now()'),
       ('clients', 'id', 'text'),
-      ('clients', 'company_id', 'uuid DEFAULT app_current_company_id()'),
       ('clients', 'code', 'text'),
       ('clients', 'legal_name', 'text'),
       ('clients', 'display_name', 'text'),
@@ -905,7 +634,6 @@ BEGIN
       ('companies', 'updated_at', 'timestamp with time zone DEFAULT now()'),
       ('companies', 'deleted_at', 'timestamp with time zone'),
       ('company_settings', 'id', 'text'),
-      ('company_settings', 'company_id', 'uuid DEFAULT app_current_company_id()'),
       ('company_settings', 'legal_name', 'text'),
       ('company_settings', 'display_name', 'text'),
       ('company_settings', 'npwp', 'text'),
@@ -918,7 +646,6 @@ BEGIN
       ('company_settings', 'require_separation_of_duty', 'boolean DEFAULT true'),
       ('company_settings', 'updated_at', 'timestamp with time zone DEFAULT now()'),
       ('contract_terms', 'id', 'text'),
-      ('contract_terms', 'company_id', 'uuid DEFAULT app_current_company_id()'),
       ('contract_terms', 'project_id', 'text'),
       ('contract_terms', 'type', 'text'),
       ('contract_terms', 'name', 'text'),
@@ -927,20 +654,12 @@ BEGIN
       ('contract_terms', 'trigger', 'text'),
       ('contract_terms', 'target_date', 'date'),
       ('contract_terms', 'sort_order', 'integer DEFAULT 0'),
-      ('contract_terms', 'invoiced_amount', 'numeric(18, 2) DEFAULT ''0'''),
-      ('contract_terms', 'status', 'text DEFAULT ''OPEN'''),
-      ('contract_terms', 'is_auto_amount', 'boolean DEFAULT true'),
-      ('contract_terms', 'notes', 'text'),
       ('cost_categories', 'id', 'text'),
-      ('cost_categories', 'company_id', 'uuid'),
       ('cost_categories', 'code', 'text'),
       ('cost_categories', 'name', 'text'),
       ('cost_categories', 'is_overhead', 'boolean DEFAULT false'),
       ('cost_categories', 'is_active', 'boolean DEFAULT true'),
-      ('cost_categories', 'created_by_id', 'text'),
-      ('cost_categories', 'created_at', 'timestamp with time zone DEFAULT now()'),
       ('customer_invoices', 'id', 'text'),
-      ('customer_invoices', 'company_id', 'uuid DEFAULT app_current_company_id()'),
       ('customer_invoices', 'project_id', 'text'),
       ('customer_invoices', 'contract_term_id', 'text'),
       ('customer_invoices', 'number', 'text'),
@@ -953,11 +672,8 @@ BEGIN
       ('customer_invoices', 'status', 'text DEFAULT ''DRAFT'''),
       ('customer_invoices', 'sent_at', 'timestamp with time zone'),
       ('customer_invoices', 'cancel_reason', 'text'),
-      ('customer_invoices', 'over_invoice_reason', 'text'),
-      ('customer_invoices', 'created_by_id', 'text'),
       ('customer_invoices', 'created_at', 'timestamp with time zone DEFAULT now()'),
       ('customer_payments', 'id', 'text'),
-      ('customer_payments', 'company_id', 'uuid DEFAULT app_current_company_id()'),
       ('customer_payments', 'invoice_id', 'text'),
       ('customer_payments', 'paid_date', 'date'),
       ('customer_payments', 'cash_received_amount', 'numeric(18, 2) DEFAULT ''0'''),
@@ -968,14 +684,12 @@ BEGIN
       ('customer_payments', 'created_by_id', 'text'),
       ('customer_payments', 'created_at', 'timestamp with time zone DEFAULT now()'),
       ('document_photo_links', 'id', 'text'),
-      ('document_photo_links', 'company_id', 'uuid DEFAULT app_current_company_id()'),
       ('document_photo_links', 'document_id', 'text'),
       ('document_photo_links', 'field_photo_id', 'text'),
       ('document_photo_links', 'sort_order', 'integer DEFAULT 0'),
       ('document_photo_links', 'selected_by_id', 'text'),
       ('document_photo_links', 'created_at', 'timestamp with time zone DEFAULT now()'),
       ('document_template_variables', 'id', 'text'),
-      ('document_template_variables', 'company_id', 'uuid DEFAULT app_current_company_id()'),
       ('document_template_variables', 'template_id', 'text'),
       ('document_template_variables', 'tag', 'text'),
       ('document_template_variables', 'label', 'text'),
@@ -986,7 +700,6 @@ BEGIN
       ('document_template_variables', 'sort_order', 'integer DEFAULT 0'),
       ('document_template_variables', 'created_at', 'timestamp with time zone DEFAULT now()'),
       ('document_template_versions', 'id', 'text'),
-      ('document_template_versions', 'company_id', 'uuid DEFAULT app_current_company_id()'),
       ('document_template_versions', 'template_id', 'text'),
       ('document_template_versions', 'version', 'integer'),
       ('document_template_versions', 'name', 'text'),
@@ -997,7 +710,6 @@ BEGIN
       ('document_template_versions', 'created_by_id', 'text'),
       ('document_template_versions', 'created_at', 'timestamp with time zone DEFAULT now()'),
       ('document_templates', 'id', 'text'),
-      ('document_templates', 'company_id', 'uuid'),
       ('document_templates', 'code', 'text'),
       ('document_templates', 'name', 'text'),
       ('document_templates', 'description', 'text'),
@@ -1015,7 +727,6 @@ BEGIN
       ('document_templates', 'created_at', 'timestamp with time zone DEFAULT now()'),
       ('document_templates', 'updated_at', 'timestamp with time zone DEFAULT now()'),
       ('documents', 'id', 'text'),
-      ('documents', 'company_id', 'uuid DEFAULT app_current_company_id()'),
       ('documents', 'project_id', 'text'),
       ('documents', 'related_type', 'text'),
       ('documents', 'related_id', 'text'),
@@ -1024,30 +735,21 @@ BEGIN
       ('documents', 'version_no', 'integer DEFAULT 1'),
       ('documents', 'revision_no', 'integer DEFAULT 0'),
       ('documents', 'template_code', 'text'),
-      ('documents', 'template_id', 'text'),
-      ('documents', 'template_name', 'text'),
       ('documents', 'template_version', 'integer DEFAULT 1'),
-      ('documents', 'template_snapshot', 'jsonb'),
       ('documents', 'merge_snapshot', 'jsonb'),
       ('documents', 'blocks', 'jsonb'),
       ('documents', 'doc_number', 'text'),
       ('documents', 'status', 'text DEFAULT ''DRAFT'''),
       ('documents', 'file_id', 'text'),
-      ('documents', 'docx_file_id', 'text'),
-      ('documents', 'archived_at', 'timestamp with time zone'),
-      ('documents', 'archived_by_id', 'text'),
-      ('documents', 'archive_reason', 'text'),
       ('documents', 'uploaded_by_id', 'text'),
       ('documents', 'finalized_at', 'timestamp with time zone'),
       ('documents', 'created_at', 'timestamp with time zone DEFAULT now()'),
       ('expense_lines', 'id', 'text'),
-      ('expense_lines', 'company_id', 'uuid DEFAULT app_current_company_id()'),
       ('expense_lines', 'expense_id', 'text'),
       ('expense_lines', 'scope', 'text DEFAULT ''PROJECT'''),
       ('expense_lines', 'project_id', 'text'),
       ('expense_lines', 'cost_category_id', 'text'),
       ('expense_lines', 'budget_line_id', 'text'),
-      ('expense_lines', 'po_item_id', 'text'),
       ('expense_lines', 'description', 'text'),
       ('expense_lines', 'quantity', 'numeric(18, 4) DEFAULT ''0'''),
       ('expense_lines', 'unit_code', 'text'),
@@ -1058,7 +760,6 @@ BEGIN
       ('expense_lines', 'ocr_values', 'jsonb'),
       ('expense_lines', 'sort_order', 'integer DEFAULT 0'),
       ('expense_settlements', 'id', 'text'),
-      ('expense_settlements', 'company_id', 'uuid DEFAULT app_current_company_id()'),
       ('expense_settlements', 'expense_id', 'text'),
       ('expense_settlements', 'payee_user_id', 'text'),
       ('expense_settlements', 'amount', 'numeric(18, 2) DEFAULT ''0'''),
@@ -1068,7 +769,6 @@ BEGIN
       ('expense_settlements', 'proof_file_id', 'text'),
       ('expense_settlements', 'created_by_id', 'text'),
       ('expenses', 'id', 'text'),
-      ('expenses', 'company_id', 'uuid DEFAULT app_current_company_id()'),
       ('expenses', 'code', 'text'),
       ('expenses', 'type', 'text DEFAULT ''FIELD_EXPENSE'''),
       ('expenses', 'default_scope', 'text DEFAULT ''PROJECT'''),
@@ -1108,7 +808,6 @@ BEGIN
       ('expenses', 'created_at', 'timestamp with time zone DEFAULT now()'),
       ('expenses', 'updated_at', 'timestamp with time zone DEFAULT now()'),
       ('field_photos', 'id', 'text'),
-      ('field_photos', 'company_id', 'uuid DEFAULT app_current_company_id()'),
       ('field_photos', 'project_id', 'text'),
       ('field_photos', 'file_id', 'text'),
       ('field_photos', 'category', 'text'),
@@ -1120,29 +819,21 @@ BEGIN
       ('field_photos', 'uploaded_by_id', 'text'),
       ('field_photos', 'created_at', 'timestamp with time zone DEFAULT now()'),
       ('file_objects', 'id', 'text'),
-      ('file_objects', 'company_id', 'uuid DEFAULT app_current_company_id()'),
       ('file_objects', 'storage_key', 'text'),
       ('file_objects', 'file_name', 'text'),
       ('file_objects', 'mime_type', 'text'),
       ('file_objects', 'size_bytes', 'integer'),
       ('file_objects', 'sha256', 'text'),
       ('file_objects', 'content_base64', 'text'),
-      ('file_objects', 'storage_provider', 'text DEFAULT ''DB'''),
-      ('file_objects', 'storage_bucket', 'text'),
-      ('file_objects', 'width', 'integer'),
-      ('file_objects', 'height', 'integer'),
-      ('file_objects', 'original_size_bytes', 'integer'),
       ('file_objects', 'uploaded_by_id', 'text'),
       ('file_objects', 'created_at', 'timestamp with time zone DEFAULT now()'),
       ('handover_items', 'id', 'text'),
-      ('handover_items', 'company_id', 'uuid DEFAULT app_current_company_id()'),
       ('handover_items', 'project_id', 'text'),
       ('handover_items', 'name', 'text'),
       ('handover_items', 'is_required', 'boolean DEFAULT true'),
       ('handover_items', 'document_id', 'text'),
       ('handover_items', 'is_done', 'boolean DEFAULT false'),
       ('invitations', 'id', 'uuid DEFAULT gen_random_uuid()'),
-      ('invitations', 'company_id', 'uuid'),
       ('invitations', 'email', 'text'),
       ('invitations', 'company_role', 'text'),
       ('invitations', 'token_hash', 'text'),
@@ -1152,7 +843,6 @@ BEGIN
       ('invitations', 'revoked_at', 'timestamp with time zone'),
       ('invitations', 'created_at', 'timestamp with time zone DEFAULT now()'),
       ('memberships', 'id', 'uuid DEFAULT gen_random_uuid()'),
-      ('memberships', 'company_id', 'uuid'),
       ('memberships', 'user_id', 'text'),
       ('memberships', 'company_role', 'text'),
       ('memberships', 'status', 'text DEFAULT ''ACTIVE'''),
@@ -1161,7 +851,6 @@ BEGIN
       ('memberships', 'created_at', 'timestamp with time zone DEFAULT now()'),
       ('memberships', 'updated_at', 'timestamp with time zone DEFAULT now()'),
       ('notifications', 'id', 'text'),
-      ('notifications', 'company_id', 'uuid DEFAULT app_current_company_id()'),
       ('notifications', 'user_id', 'text'),
       ('notifications', 'type', 'text'),
       ('notifications', 'title', 'text'),
@@ -1170,7 +859,6 @@ BEGIN
       ('notifications', 'read_at', 'timestamp with time zone'),
       ('notifications', 'created_at', 'timestamp with time zone DEFAULT now()'),
       ('opportunities', 'id', 'text'),
-      ('opportunities', 'company_id', 'uuid DEFAULT app_current_company_id()'),
       ('opportunities', 'code', 'text'),
       ('opportunities', 'title', 'text'),
       ('opportunities', 'client_id', 'text'),
@@ -1191,7 +879,6 @@ BEGIN
       ('password_reset_tokens', 'revoked_at', 'timestamp with time zone'),
       ('password_reset_tokens', 'created_at', 'timestamp with time zone DEFAULT now()'),
       ('po_items', 'id', 'text'),
-      ('po_items', 'company_id', 'uuid DEFAULT app_current_company_id()'),
       ('po_items', 'purchase_record_id', 'text'),
       ('po_items', 'budget_line_id', 'text'),
       ('po_items', 'description', 'text'),
@@ -1202,7 +889,6 @@ BEGIN
       ('po_items', 'received_qty', 'numeric(18, 4) DEFAULT ''0'''),
       ('po_items', 'sort_order', 'integer DEFAULT 0'),
       ('progress_updates', 'id', 'text'),
-      ('progress_updates', 'company_id', 'uuid DEFAULT app_current_company_id()'),
       ('progress_updates', 'schedule_item_id', 'text'),
       ('progress_updates', 'project_id', 'text'),
       ('progress_updates', 'report_date', 'date'),
@@ -1215,14 +901,12 @@ BEGIN
       ('progress_updates', 'client_uuid', 'text'),
       ('progress_updates', 'created_at', 'timestamp with time zone DEFAULT now()'),
       ('project_members', 'id', 'text'),
-      ('project_members', 'company_id', 'uuid DEFAULT app_current_company_id()'),
       ('project_members', 'project_id', 'text'),
       ('project_members', 'user_id', 'text'),
       ('project_members', 'project_role', 'text'),
       ('project_members', 'start_date', 'date'),
       ('project_members', 'end_date', 'date'),
       ('project_wbs_calendars', 'id', 'text'),
-      ('project_wbs_calendars', 'company_id', 'uuid DEFAULT app_current_company_id()'),
       ('project_wbs_calendars', 'project_id', 'text'),
       ('project_wbs_calendars', 'version', 'integer DEFAULT 1'),
       ('project_wbs_calendars', 'status', 'text DEFAULT ''DRAFT'''),
@@ -1237,7 +921,6 @@ BEGIN
       ('project_wbs_calendars', 'created_at', 'timestamp with time zone DEFAULT now()'),
       ('project_wbs_calendars', 'updated_at', 'timestamp with time zone DEFAULT now()'),
       ('projects', 'id', 'text'),
-      ('projects', 'company_id', 'uuid DEFAULT app_current_company_id()'),
       ('projects', 'code', 'text'),
       ('projects', 'title', 'text'),
       ('projects', 'client_id', 'text'),
@@ -1249,7 +932,6 @@ BEGIN
       ('projects', 'contract_number', 'text'),
       ('projects', 'contract_date', 'date'),
       ('projects', 'contract_value', 'numeric(18, 2) DEFAULT ''0'''),
-      ('projects', 'contract_value_current', 'numeric(18, 2) DEFAULT ''0'''),
       ('projects', 'contract_ppn', 'numeric(18, 2) DEFAULT ''0'''),
       ('projects', 'retention_pct', 'numeric(5, 2) DEFAULT ''5'''),
       ('projects', 'warranty_months', 'integer DEFAULT 12'),
@@ -1261,13 +943,11 @@ BEGIN
       ('projects', 'created_at', 'timestamp with time zone DEFAULT now()'),
       ('projects', 'updated_at', 'timestamp with time zone DEFAULT now()'),
       ('punch_items', 'id', 'text'),
-      ('punch_items', 'company_id', 'uuid DEFAULT app_current_company_id()'),
       ('punch_items', 'project_id', 'text'),
       ('punch_items', 'description', 'text'),
       ('punch_items', 'is_closed', 'boolean DEFAULT false'),
       ('punch_items', 'closed_at', 'timestamp with time zone'),
       ('purchase_records', 'id', 'text'),
-      ('purchase_records', 'company_id', 'uuid DEFAULT app_current_company_id()'),
       ('purchase_records', 'project_id', 'text'),
       ('purchase_records', 'supplier_name', 'text'),
       ('purchase_records', 'po_number', 'text'),
@@ -1279,12 +959,9 @@ BEGIN
       ('purchase_records', 'order_date', 'date'),
       ('purchase_records', 'expected_date', 'date'),
       ('purchase_records', 'budget_line_id', 'text'),
-      ('purchase_records', 'received_at', 'timestamp with time zone'),
-      ('purchase_records', 'closed_at', 'timestamp with time zone'),
       ('purchase_records', 'created_by_id', 'text'),
       ('purchase_records', 'created_at', 'timestamp with time zone DEFAULT now()'),
       ('schedule_items', 'id', 'text'),
-      ('schedule_items', 'company_id', 'uuid DEFAULT app_current_company_id()'),
       ('schedule_items', 'project_id', 'text'),
       ('schedule_items', 'parent_id', 'text'),
       ('schedule_items', 'type', 'text'),
@@ -1298,20 +975,11 @@ BEGIN
       ('schedule_items', 'progress_pct', 'numeric(5, 2) DEFAULT ''0'''),
       ('schedule_items', 'status', 'text DEFAULT ''NOT_STARTED'''),
       ('schedule_items', 'sort_order', 'integer DEFAULT 0'),
-      ('schedule_items', 'level', 'integer DEFAULT 1'),
-      ('schedule_items', 'code', 'text'),
-      ('schedule_items', 'is_summary', 'boolean DEFAULT false'),
-      ('schedule_items', 'committed_amount', 'numeric(18, 2) DEFAULT ''0'''),
-      ('schedule_items', 'planned_pct_per_period', 'numeric(9, 4)'),
-      ('schedule_items', 'parent_sort_order', 'integer DEFAULT 0'),
       ('sessions', 'id', 'text'),
-      ('sessions', 'company_id', 'uuid'),
-      ('sessions', 'last_seen_at', 'timestamp with time zone DEFAULT now()'),
       ('sessions', 'user_id', 'text'),
       ('sessions', 'expires_at', 'timestamp with time zone'),
       ('sessions', 'created_at', 'timestamp with time zone DEFAULT now()'),
       ('sites', 'id', 'text'),
-      ('sites', 'company_id', 'uuid DEFAULT app_current_company_id()'),
       ('sites', 'client_id', 'text'),
       ('sites', 'name', 'text'),
       ('sites', 'address', 'text'),
@@ -1319,11 +987,8 @@ BEGIN
       ('sites', 'latitude', 'numeric(10, 7)'),
       ('sites', 'longitude', 'numeric(10, 7)'),
       ('units', 'id', 'text'),
-      ('units', 'company_id', 'uuid'),
       ('units', 'code', 'text'),
       ('units', 'name', 'text'),
-      ('units', 'created_by_id', 'text'),
-      ('units', 'created_at', 'timestamp with time zone DEFAULT now()'),
       ('users', 'id', 'text'),
       ('users', 'name', 'text'),
       ('users', 'email', 'text'),
@@ -1332,11 +997,8 @@ BEGIN
       ('users', 'role', 'text'),
       ('users', 'title', 'text'),
       ('users', 'is_active', 'boolean DEFAULT true'),
-      ('users', 'failed_login_count', 'integer DEFAULT 0'),
-      ('users', 'locked_until', 'timestamp with time zone'),
       ('users', 'created_at', 'timestamp with time zone DEFAULT now()'),
       ('variation_order_lines', 'id', 'text'),
-      ('variation_order_lines', 'company_id', 'uuid DEFAULT app_current_company_id()'),
       ('variation_order_lines', 'variation_order_id', 'text'),
       ('variation_order_lines', 'action', 'text'),
       ('variation_order_lines', 'budget_type', 'text DEFAULT ''INTERNAL'''),
@@ -1349,7 +1011,6 @@ BEGIN
       ('variation_order_lines', 'cost_amount', 'numeric(18, 2) DEFAULT ''0'''),
       ('variation_order_lines', 'sort_order', 'integer DEFAULT 0'),
       ('variation_orders', 'id', 'text'),
-      ('variation_orders', 'company_id', 'uuid DEFAULT app_current_company_id()'),
       ('variation_orders', 'project_id', 'text'),
       ('variation_orders', 'code', 'text'),
       ('variation_orders', 'variation_type', 'text'),
@@ -1378,22 +1039,82 @@ BEGIN
                       AND column_name = spec.colname) THEN
       BEGIN
         EXECUTE format('ALTER TABLE %I ADD COLUMN %I %s', spec.tbl, spec.colname, spec.definition);
-        INSERT INTO _baseline_warnings (kind, object, detail)
-        VALUES ('column_added', spec.tbl || '.' || spec.colname, spec.definition)
-        ON CONFLICT DO NOTHING;
       EXCEPTION WHEN others THEN
         INSERT INTO _baseline_warnings (kind, object, detail)
         VALUES ('column_skipped', spec.tbl || '.' || spec.colname, SQLERRM)
         ON CONFLICT DO NOTHING;
       END;
     END IF;
+    IF EXISTS (SELECT 1 FROM information_schema.columns
+                WHERE table_schema = 'public' AND table_name = spec.tbl
+                  AND column_name = spec.colname) THEN
+      DELETE FROM _baseline_warnings
+       WHERE kind = 'column_skipped' AND object = spec.tbl || '.' || spec.colname;
+    END IF;
   END LOOP;
 END $repair$;
 
 -- --------------------------------------------------------------------------
--- Kunci asing: ditambahkan TERPISAH, hanya bila belum ada, dan hanya bila
--- kolom yang dirujuk benar-benar ada. FK ke kolom yang belum ada DILEWATI dan
--- dicatat — bukan menggagalkan seluruh migrasi (database hasil skema lama).
+-- INDEX: dibuat setelah kolom tersedia. Jalankan baseline lagi setelah migrasi
+-- untuk memasang index yang menunggu tabel/kolom milik migrasi.
+-- --------------------------------------------------------------------------
+DO $indexes$
+DECLARE
+  spec record;
+BEGIN
+  FOR spec IN
+    SELECT * FROM (VALUES
+      ('auth_events', 'auth_events_email_time_idx', 'CREATE INDEX IF NOT EXISTS "auth_events_email_time_idx" ON "auth_events" USING btree ("email","created_at")'),
+      ('budget_phasing', 'budget_phasing_unique', 'CREATE UNIQUE INDEX IF NOT EXISTS "budget_phasing_unique" ON "budget_phasing" USING btree ("budget_line_id","period_start")'),
+      ('budget_versions', 'budget_version_unique', 'CREATE UNIQUE INDEX IF NOT EXISTS "budget_version_unique" ON "budget_versions" USING btree ("project_id","type","version_no")'),
+      ('clients', 'clients_company_code_idx', 'CREATE UNIQUE INDEX IF NOT EXISTS "clients_company_code_idx" ON "clients" USING btree ("company_id","code")'),
+      ('contract_terms', 'contract_terms_project_sort_idx', 'CREATE UNIQUE INDEX IF NOT EXISTS "contract_terms_project_sort_idx" ON "contract_terms" USING btree ("company_id","project_id","sort_order")'),
+      ('contract_terms', 'contract_terms_project_idx', 'CREATE INDEX IF NOT EXISTS "contract_terms_project_idx" ON "contract_terms" USING btree ("company_id","project_id","type")'),
+      ('cost_categories', 'cost_categories_company_code_idx', 'CREATE UNIQUE INDEX IF NOT EXISTS "cost_categories_company_code_idx" ON "cost_categories" USING btree ("company_id","code")'),
+      ('document_photo_links', 'document_photo_links_unique', 'CREATE UNIQUE INDEX IF NOT EXISTS "document_photo_links_unique" ON "document_photo_links" USING btree ("document_id","field_photo_id")'),
+      ('document_photo_links', 'document_photo_links_document_idx', 'CREATE INDEX IF NOT EXISTS "document_photo_links_document_idx" ON "document_photo_links" USING btree ("company_id","document_id","sort_order")'),
+      ('document_templates', 'document_templates_company_code_idx', 'CREATE UNIQUE INDEX IF NOT EXISTS "document_templates_company_code_idx" ON "document_templates" USING btree ("company_id","code") WHERE company_id IS NOT NULL'),
+      ('document_templates', 'document_templates_system_code_idx', 'CREATE UNIQUE INDEX IF NOT EXISTS "document_templates_system_code_idx" ON "document_templates" USING btree ("code") WHERE company_id IS NULL'),
+      ('document_templates', 'document_templates_company_active_idx', 'CREATE INDEX IF NOT EXISTS "document_templates_company_active_idx" ON "document_templates" USING btree ("company_id","is_active","code")'),
+      ('documents', 'documents_template_idx', 'CREATE INDEX IF NOT EXISTS "documents_template_idx" ON "documents" USING btree ("company_id","template_id")'),
+      ('documents', 'documents_project_status_idx', 'CREATE INDEX IF NOT EXISTS "documents_project_status_idx" ON "documents" USING btree ("company_id","project_id","status")'),
+      ('field_photos', 'field_photos_project_date_idx', 'CREATE INDEX IF NOT EXISTS "field_photos_project_date_idx" ON "field_photos" USING btree ("company_id","project_id","captured_at","category")'),
+      ('field_photos', 'field_photos_selected_idx', 'CREATE INDEX IF NOT EXISTS "field_photos_selected_idx" ON "field_photos" USING btree ("company_id","project_id","is_selected_for_report")'),
+      ('field_photos', 'field_photos_file_unique', 'CREATE UNIQUE INDEX IF NOT EXISTS "field_photos_file_unique" ON "field_photos" USING btree ("company_id","file_id")'),
+      ('invitations', 'invitations_company_email_idx', 'CREATE INDEX IF NOT EXISTS "invitations_company_email_idx" ON "invitations" USING btree ("company_id","email")'),
+      ('memberships', 'membership_company_user_unique', 'CREATE UNIQUE INDEX IF NOT EXISTS "membership_company_user_unique" ON "memberships" USING btree ("company_id","user_id")'),
+      ('memberships', 'memberships_user_idx', 'CREATE INDEX IF NOT EXISTS "memberships_user_idx" ON "memberships" USING btree ("user_id","status")'),
+      ('opportunities', 'opportunities_company_code_idx', 'CREATE UNIQUE INDEX IF NOT EXISTS "opportunities_company_code_idx" ON "opportunities" USING btree ("company_id","code")'),
+      ('password_reset_tokens', 'password_reset_tokens_user_idx', 'CREATE INDEX IF NOT EXISTS "password_reset_tokens_user_idx" ON "password_reset_tokens" USING btree ("user_id","created_at")'),
+      ('password_reset_tokens', 'password_reset_tokens_expires_idx', 'CREATE INDEX IF NOT EXISTS "password_reset_tokens_expires_idx" ON "password_reset_tokens" USING btree ("expires_at")'),
+      ('po_items', 'po_items_po_idx', 'CREATE INDEX IF NOT EXISTS "po_items_po_idx" ON "po_items" USING btree ("purchase_record_id","sort_order")'),
+      ('project_members', 'project_member_unique', 'CREATE UNIQUE INDEX IF NOT EXISTS "project_member_unique" ON "project_members" USING btree ("project_id","user_id","project_role")'),
+      ('project_wbs_calendars', 'project_wbs_calendars_version_idx', 'CREATE UNIQUE INDEX IF NOT EXISTS "project_wbs_calendars_version_idx" ON "project_wbs_calendars" USING btree ("company_id","project_id","version")'),
+      ('projects', 'projects_company_code_idx', 'CREATE UNIQUE INDEX IF NOT EXISTS "projects_company_code_idx" ON "projects" USING btree ("company_id","code")'),
+      ('schedule_items', 'schedule_items_project_code_idx', 'CREATE UNIQUE INDEX IF NOT EXISTS "schedule_items_project_code_idx" ON "schedule_items" USING btree ("company_id","project_id","code") WHERE code IS NOT NULL'),
+      ('schedule_items', 'schedule_items_project_level_idx', 'CREATE INDEX IF NOT EXISTS "schedule_items_project_level_idx" ON "schedule_items" USING btree ("company_id","project_id","level","sort_order")'),
+      ('schedule_items', 'schedule_items_parent_idx', 'CREATE INDEX IF NOT EXISTS "schedule_items_parent_idx" ON "schedule_items" USING btree ("company_id","parent_id")'),
+      ('units', 'units_company_code_idx', 'CREATE UNIQUE INDEX IF NOT EXISTS "units_company_code_idx" ON "units" USING btree ("company_id","code")'),
+      ('variation_order_lines', 'variation_lines_order_idx', 'CREATE INDEX IF NOT EXISTS "variation_lines_order_idx" ON "variation_order_lines" USING btree ("variation_order_id","sort_order")'),
+      ('variation_orders', 'variation_orders_project_idx', 'CREATE INDEX IF NOT EXISTS "variation_orders_project_idx" ON "variation_orders" USING btree ("company_id","project_id","status")')
+    ) AS t(tbl, idxname, ddl)
+  LOOP
+    IF EXISTS (SELECT 1 FROM pg_class i JOIN pg_namespace n ON n.oid = i.relnamespace WHERE n.nspname = 'public' AND i.relname = spec.idxname AND i.relkind = 'i') AND NOT EXISTS (SELECT 1 FROM pg_class i JOIN pg_namespace n ON n.oid = i.relnamespace JOIN pg_index x ON x.indexrelid = i.oid JOIN pg_class t ON t.oid = x.indrelid WHERE n.nspname = 'public' AND i.relname = spec.idxname AND t.relname = spec.tbl) THEN
+      INSERT INTO _baseline_warnings (kind, object, detail) VALUES ('index_name_conflict', spec.idxname, 'nama index sudah dipakai tabel lain') ON CONFLICT DO NOTHING;
+    ELSIF NOT EXISTS (SELECT 1 FROM pg_class i JOIN pg_namespace n ON n.oid = i.relnamespace JOIN pg_index x ON x.indexrelid = i.oid JOIN pg_class t ON t.oid = x.indrelid WHERE n.nspname = 'public' AND i.relname = spec.idxname AND t.relname = spec.tbl) THEN
+      BEGIN
+        EXECUTE spec.ddl;
+      EXCEPTION WHEN others THEN
+        INSERT INTO _baseline_warnings (kind, object, detail) VALUES ('index_skipped', spec.idxname, SQLERRM) ON CONFLICT DO NOTHING;
+      END;
+    END IF;
+    IF EXISTS (SELECT 1 FROM pg_class i JOIN pg_namespace n ON n.oid = i.relnamespace JOIN pg_index x ON x.indexrelid = i.oid JOIN pg_class t ON t.oid = x.indrelid WHERE n.nspname = 'public' AND i.relname = spec.idxname AND t.relname = spec.tbl) THEN DELETE FROM _baseline_warnings WHERE kind IN ('index_skipped','index_name_conflict') AND object = spec.idxname; END IF;
+  END LOOP;
+END $indexes$;
+
+-- --------------------------------------------------------------------------
+-- Kunci asing: ditambahkan setelah kolom tersedia. Pengecekan kolom sumber
+-- dibatasi ke tabel yang benar; kegagalan FK dicatat untuk audit.
 -- --------------------------------------------------------------------------
 DO $baseline$
 DECLARE
@@ -1506,7 +1227,8 @@ BEGIN
       ) parts
      WHERE col <> ''
        AND NOT EXISTS (SELECT 1 FROM information_schema.columns
-                        WHERE table_schema = 'public' AND column_name = col);
+                        WHERE table_schema = 'public' AND table_name = spec.tbl
+                          AND column_name = col);
 
     IF missing IS NOT NULL THEN
       INSERT INTO _baseline_warnings (kind, object, detail)
@@ -1519,7 +1241,18 @@ BEGIN
     ELSIF NOT EXISTS (SELECT 1 FROM pg_constraint
                        WHERE conname = left(spec.conname, 63)
                          AND conrelid = to_regclass(format('public.%I', spec.tbl))) THEN
-      EXECUTE format('ALTER TABLE %I ADD CONSTRAINT %I ', spec.tbl, left(spec.conname, 63)) || spec.clause;
+      BEGIN
+        EXECUTE format('ALTER TABLE %I ADD CONSTRAINT %I ', spec.tbl, left(spec.conname, 63)) || spec.clause;
+      EXCEPTION WHEN others THEN
+        INSERT INTO _baseline_warnings (kind, object, detail)
+        VALUES ('fk_skipped', spec.conname, SQLERRM)
+        ON CONFLICT DO NOTHING;
+      END;
+    END IF;
+    IF EXISTS (SELECT 1 FROM pg_constraint
+                WHERE conname = left(spec.conname, 63)
+                  AND conrelid = to_regclass(format('public.%I', spec.tbl))) THEN
+      DELETE FROM _baseline_warnings WHERE kind = 'fk_skipped' AND object = spec.conname;
     END IF;
   END LOOP;
 END $baseline$;

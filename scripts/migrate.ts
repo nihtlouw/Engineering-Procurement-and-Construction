@@ -33,15 +33,25 @@ async function main() {
     let pending = 0;
     for (const file of files) {
       const applied = await client.query("SELECT 1 FROM _migrations WHERE name = $1", [file]);
-      if (applied.rowCount) { console.log(`  lewati  ${file}`); continue; }
-      pending += 1;
-      if (checkOnly) { console.log(`  tertunda ${file}`); continue; }
+      const isBaseline = file === "0000_baseline_schema.sql";
+      if (applied.rowCount && !isBaseline) { console.log(`  lewati  ${file}`); continue; }
+      if (!applied.rowCount) pending += 1;
+      if (checkOnly) {
+        if (!applied.rowCount) console.log(`  tertunda ${file}`);
+        else console.log(`  sudah ada ${file}`);
+        continue;
+      }
 
-      const sql = await readFile(path.join(MIGRATIONS_DIR, file), "utf8");
+      const rawSql = await readFile(path.join(MIGRATIONS_DIR, file), "utf8");
+      // Baseline bisa ditempel langsung ke Neon SQL Editor dengan BEGIN/COMMIT.
+      // Runner mengelola transaksinya sendiri agar pencatatan _migrations atomik.
+      const sql = isBaseline
+        ? rawSql.replace(/\bbegin\s*;/i, "").replace(/\bcommit\s*;\s*$/i, "")
+        : rawSql;
       await client.query("BEGIN");
       try {
         await client.query(sql);
-        await client.query("INSERT INTO _migrations (name) VALUES ($1)", [file]);
+        await client.query("INSERT INTO _migrations (name) VALUES ($1) ON CONFLICT (name) DO NOTHING", [file]);
         await client.query("COMMIT");
         console.log(`  terapkan ${file}`);
       } catch (error) {
@@ -49,6 +59,24 @@ async function main() {
         throw new Error(`Migrasi ${file} gagal (rollback): ${error instanceof Error ? error.message : String(error)}`);
       }
     }
+    // Baseline dijalankan lagi setelah semua migrasi. Pada tahap ini kolom
+    // migration-owned sudah di-backfill, sehingga index/FK yang sempat menunggu
+    // bisa dipasang. Pengulangan aman dan tidak mengubah data bisnis.
+    const baseline = "0000_baseline_schema.sql";
+    if (!checkOnly && files.includes(baseline)) {
+      const rawBaseline = await readFile(path.join(MIGRATIONS_DIR, baseline), "utf8");
+      const baselineSql = rawBaseline.replace(/\bbegin\s*;/i, "").replace(/\bcommit\s*;\s*$/i, "");
+      await client.query("BEGIN");
+      try {
+        await client.query(baselineSql);
+        await client.query("COMMIT");
+        console.log(`  finalisasi ${baseline}`);
+      } catch (error) {
+        await client.query("ROLLBACK");
+        throw new Error(`Finalisasi ${baseline} gagal (rollback): ${error instanceof Error ? error.message : String(error)}`);
+      }
+    }
+
     console.log(checkOnly
       ? `\n${pending} migrasi tertunda.`
       : `\nSelesai. ${pending} migrasi diterapkan, ${files.length - pending} sudah ada.`);
